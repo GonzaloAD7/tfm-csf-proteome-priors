@@ -1,0 +1,38 @@
+# Composition config for `scripts/03h_fold_cache.py`.
+#
+# Fills the fold cache (`data.outputs.fold_cache_dir`) with one variant of the
+# fold matrices, so that a heavy run on another machine reads the matrices
+# built here instead of recomputing them (the fold cache is copied between
+# machines, never recomputed). Outcome-free: it reads the
+# proteome, the plates and the splits only.
+#
+# Δ_bio⊥ (ADR-0025 item 7.3): repetition 1, its
+# 5 outer and 15 inner folds, with the train-fold PC1 removed (each fold fits
+# its own PC1 on its own train rows; not re-standardized).
+
+defaults:
+  - base
+  - data: adni
+  - _self_
+
+fold_cache:
+  # Repetitions and levels whose matrices are built.
+  reps: [1]
+  levels: [outer, inner]
+  # true: remove the train-fold PC1 (cache files `zscore_nopc1_*`).
+  remove_pc1: true
+  # Worker processes and BLAS threads per worker: one thread, as in the
+  # runner's workers (nested_cv.threads_per_worker), so that the matrices are
+  # those a run would build itself.
+  n_jobs: 4
+  threads_per_worker: 1
+  # Outcome-free cross-check: the PC1 share of every outer train fold against
+  # the dominant-axis table (same train matrices; its values are
+  # written with 6 decimals).
+  dominant_axis_table: ${paths.tables}/dominant_axis.csv
+  pc1_share_tol: 1.0e-6
+  # The train columns must stay centred after the removal (the fold-pipeline
+  # audit's tolerance: 1e-5).
+  max_abs_mean_tol: 1.0e-5
+  outputs:
+    log: ${paths.logs}/fold_cache_{variant}.txt

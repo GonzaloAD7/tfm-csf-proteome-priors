@@ -1,0 +1,73 @@
+# @package _global_
+# Composition config for `scripts/08d_sensitivities.py`.
+#
+# Δ_bio⊥, a preregistered sensitivity (ADR-0025 item 7.3):
+# repetition 1 with the train-fold PC1 removed from the proteome (stores
+# `<arm>__nopc1`), next to repetition 1 of the main analysis and to
+# the primary H1 result, without Holm. `pae_cox`: expert
+# against perm_s0001 ... perm_s0030, corrected resampled t over J = 5 folds,
+# TOST with both margins, superiority and the one-sided 95% upper bound,
+# exactly as H1; its R = 30 randomization and the paired
+# bootstrap are comparisons only. `pc1_cox`: randomization test against
+# perm_s0001 ... perm_s0999 (R = 999). It only reads the stores, the
+# fold tables, the primary contrasts' tables and the cohort's labels; nothing
+# is fitted. Needs Gate G0.
+#
+# The config lives in the `experiment` folder, so `base` and the data config
+# are given with absolute paths.
+defaults:
+  - /base
+  - /data: adni
+  - _self_
+
+sensitivities:
+  # Repetition 1 only (as preregistered).
+  reps: [1]
+  # Margins in C-index: the first decides, the second is also read
+  # (ADR-0025).
+  margins: [0.03, 0.02]
+  alpha: 0.05
+  # Paired bootstrap of C_w, comparison only (ADR-0024).
+  n_boot: 2000
+  expert: expert_tau1
+  # perm_s0001 ... perm_s0030: the controls of every H1 contrast.
+  n_permutations: 30
+  # The variant whose stores are `<arm>__<variant>` (configs/train_*.yaml).
+  variant: nopc1
+  # One H1 contrast per arm, computed on repetition 1 of the main store and of
+  # the variant's store. `randomization_permutations` = R of the
+  # randomization test over repetition 1; `check_primary_randomization`: the
+  # main analysis's repetition-1 test must equal the one the primary contrasts
+  # reported (pc1_cox: they ran it on repetition 1); `stored_h1`: the H1
+  # quantities the variant's arm run stored, checked against this run.
+  contrasts:
+    - name: h1_pae_cox
+      role: decides
+      arm: pae_cox
+      randomization_permutations: 30
+      check_primary_randomization: false
+      stored_h1: null
+    - name: h1_pc1_cox
+      role: reference
+      arm: pc1_cox
+      randomization_permutations: 999
+      check_primary_randomization: true
+      stored_h1: ${paths.tables}/pc1_cox__nopc1_h1.csv
+  # Settings in which a variant's arm config may differ from its main store's:
+  # the pae_cox variant has no co-expression mask. Any other difference
+  # (search space, budget, tuning masks, package versions) stops the run.
+  allowed_config_differences:
+    pae_cox: [masks.coexp]
+    pc1_cox: []
+  # The primary contrasts' tables: their H1 rows are quoted next to these
+  # rows, and their per-fold differences of repetition 1 must equal this run's.
+  primary_table: ${paths.tables}/primary_contrasts.csv
+  primary_folds: ${paths.tables}/primary_contrasts_folds.csv
+  # Tolerance of every cross-check (the same functions on the same tables).
+  check_tol: 1.0e-12
+  outputs:
+    table: ${paths.tables}/sensitivities_preregistered.csv
+    folds: ${paths.tables}/sensitivities_preregistered_folds.csv
+    markdown: ${paths.tables}/sensitivities_preregistered.md
+    tex: ${paths.tables}/sensitivities_preregistered.tex
+    log: ${paths.logs}/sensitivities_preregistered.txt

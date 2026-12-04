@@ -1,0 +1,57 @@
+# Composition config for `scripts/04c_build_outcomes.py`.
+# Stacks the global base config (seed, `splits:` with the pinned repeated
+# splits) with the ADNI data config (ADNIMERGE, the SomaScan
+# matrix for its RID/VISCODE2 columns only, the cohort and the outputs).
+#
+# Builds outcomes only (pre-G0): converters' censoring time C_i and decline
+# slopes. No proteome value is read and no model is fitted on proteomic
+# inputs. Logs hold aggregates only.
+
+defaults:
+  - base
+  - data: adni
+  - _self_
+
+outcomes:
+  followup:
+    # C_i of converters under each rule (`tfm.data.outcomes`,
+    # CONVERTER_CENSORING_RULES). Censored patients keep C_i = T_i. The rule
+    # used by TabPFN and its comparators is preregistered from the comparison
+    # below (`data_end`, ADR-0023 item 7); the others are sensitivities.
+    rules: [last_visit, phase_end, data_end]
+    # Informative-censoring check: share of converters
+    # still followed more than h days after converting, observed vs expected
+    # from the reverse Kaplan–Meier of the non-converters.
+    horizons_days: [365, 730, 1095]
+    # Reference cohorts for the reverse Kaplan–Meier. "n403" is the cohort
+    # without the follow-up filter (ADR-0019; rebuilt in memory with
+    # `cohort.min_censored_followup_days=0`, nothing written); "n339" is the
+    # main cohort, whose non-converters all have >= 730 days by construction.
+    references: [n403, n339]
+    # Number of intervals K of the TabPFN formulation (ADR-0023 item 6): the
+    # K − 1 boundaries are quantiles of the event times. Used here only to
+    # count, on the whole cohort, how many converters each rule would stop
+    # before each boundary (indicative: the real boundaries are per train fold).
+    n_intervals: 5
+  decline:
+    # Rate of decline: least squares on each patient's own visits with
+    # 0 <= t <= 4 years, at least 3 visits.
+    primary_measure: cdrsb
+    measures: [cdrsb, adas13, hippocampus]
+    window_years: 4.0
+    min_visits: 3
+  mixed:
+    # Exploratory mixed-model slopes (fit on train patients only), checked on
+    # the outer folds of this repetition of the decline cohort; log only.
+    rep: 1
+  # Expected cohort and slope figures, compared with the values found; a
+  # difference is reported, never adjusted.
+  targets:
+    n_main: 339
+    n_main_valid: 336
+    median_slope: 0.29
+    iqr_slope: [-0.02, 0.88]
+    n_extended: 417
+    n_extended_valid: 386
+    n_converters: 170
+  log: ${paths.logs}/outcomes.txt

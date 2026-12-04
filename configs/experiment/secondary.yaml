@@ -1,0 +1,63 @@
+# @package _global_
+# Composition config for `scripts/08b_secondary_contrasts.py`.
+#
+# Preregistered secondary contrasts: H2
+# (co-expression modules against the expert mask, non-inferiority), H4 (the
+# mask-level stability test of `scripts/09_stability.py`) and H5 (decline
+# beyond Aβ and tau, conditional), with Holm within {H2, H4, H5}. It only
+# reads the pae_cox prediction store and fold table, the stability outputs,
+# the co-expression coverage table and the cohort's labels;
+# nothing is fitted. Needs Gate G0.
+#
+# The config lives in the `experiment` folder, next to the primary contrasts
+# (`experiment/ablation`), so `base` and the data config are given with
+# absolute paths.
+defaults:
+  - /base
+  - /data: adni
+  - _self_
+
+secondary:
+  # Repetitions of the nested CV entering H2 (5 x 5, ADR-0024).
+  reps: [1, 2, 3, 4, 5]
+  # Margins in C-index: the first decides, the second is also read
+  # (ADR-0025).
+  margins: [0.03, 0.02]
+  alpha: 0.05
+  # Paired bootstrap of C_w, comparison only (ADR-0024).
+  n_boot: 2000
+  # H2: d_j = mean over coexp_v01 ... coexp_v{n_coexp_versions} of
+  # C_j(arm, version) - C_j(arm, expert).
+  arm: pae_cox
+  expert: expert_tau1
+  n_coexp_versions: 10
+  # Co-expression coverage, reported with H2, and the pae_cox fit artifact,
+  # whose n_assigned per co-expression fit must equal the coverage of the
+  # mask it was given.
+  coverage:
+    table: ${paths.tables}/coexpression_masks.csv
+    n_assigned_expert: 5305
+  # H4: the mask-level p of the stability analysis, read and checked, not
+  # recomputed.
+  stability:
+    masks_table: ${paths.tables}/stability_masks.csv
+    log: ${paths.logs}/stability.txt
+    n_permutations: 99
+  # H5 is conditional: the decline analysis has not run, so its p is set to 1
+  # and Holm runs over three hypotheses (stricter), declared as such.
+  # Only `not_run` is accepted until the decline analysis defines its store.
+  h5:
+    status: not_run
+  # Decision rule of each hypothesis on its Holm-adjusted p (ADR-0025): `lt`
+  # concludes when p < alpha (H2 "as H3"; H5 "95% CI above 0"), `le` when
+  # p <= alpha (H4).
+  rules: {H2: lt, H4: le, H5: lt}
+  # Optional: H1's reading from the primary contrasts, to say whether the
+  # preregistered reading table for Δ_bio > 0 applies.
+  primary_table: ${paths.tables}/primary_contrasts.csv
+  outputs:
+    table: ${paths.tables}/secondary_contrasts.csv
+    markdown: ${paths.tables}/secondary_contrasts.md
+    folds: ${paths.tables}/secondary_contrasts_folds.csv
+    tex: ${paths.tables}/secondary_contrasts.tex
+    log: ${paths.logs}/secondary_contrasts.txt

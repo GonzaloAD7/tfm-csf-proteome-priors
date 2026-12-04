@@ -1,0 +1,99 @@
+# Composition config for `scripts/10_results_figures.py`.
+#
+# Result figures, drawn from the stability, contrast and secondary-metric
+# tables and the per-fold tables of the runner; nothing is fitted. They show
+# proteomic outcome results, so the script needs Gate G0. Aggregates only.
+# Figures are 5.9 in wide (the text width of an A4 page with 3 cm margins),
+# Spanish labels with a decimal comma, and the palette of the method and
+# mask figures.
+
+defaults:
+  - base
+  - data: adni
+  - _self_
+
+results_figures:
+  reps: [1, 2, 3, 4, 5]
+  # Equivalence / non-inferiority margins drawn in the forest plot (ADR-0025).
+  margins: [0.03, 0.02]
+  expert: expert_tau1
+  n_permutations: 30
+  n_coexp_versions: 10
+  tables:
+    primary: ${paths.tables}/primary_contrasts.csv
+    secondary: ${paths.tables}/secondary_contrasts.csv
+    secondary_metrics: ${paths.tables}/secondary_metrics.csv
+    calibration: ${paths.tables}/secondary_metrics_calibration.csv
+    stability_nodes: ${paths.tables}/stability_nodes.parquet
+    stability_masks: ${paths.tables}/stability_masks.csv
+  # Forest plot rows, top to bottom. Delta_bio-perp (a conditional
+  # sensitivity on repetition 1) is not drawn. Labels use matplotlib mathtext
+  # (single quotes keep the backslashes).
+  forest:
+    - {source: primary, key: h1_pae_cox, role: decides,
+       label: 'Δ$_{\mathrm{bio}}$, Pathway-AE (H1, decide)'}
+    - {source: primary, key: h1_pc1_cox, role: reference,
+       label: 'Δ$_{\mathrm{bio}}$, PC1 por pathway (H1, referencia)'}
+    - {source: secondary, key: H2, role: secondary,
+       label: 'Δ$_{\mathrm{datos}}$, co-expresión − experta (H2)'}
+    - {source: primary, key: h3, role: decides,
+       label: 'Δ$_{\mathrm{pre}}$, TabPFN − logística (H3)'}
+    - {source: primary, key: practical, role: descriptive,
+       label: 'Δ$_{\mathrm{práctico}}$, TabPFN − Cox red elástica'}
+    - {source: primary, key: tabpfn_vs_hgb, role: descriptive,
+       label: "TabPFN − HGB"}
+    - {source: primary, key: hgb_vs_logit, role: descriptive,
+       label: "HGB − logística"}
+  # Randomization tests of the mask, as computed by the primary contrasts;
+  # each is recomputed and checked against its row of primary_contrasts.csv.
+  randomization:
+    - {arm: pae_cox, contrast: h1_pae_cox, reps: [1, 2, 3, 4, 5],
+       n_controls: 30, title: "Pathway-AE (R = 30; 5 repeticiones)"}
+    - {arm: pc1_cox, contrast: h1_pc1_cox, reps: [1], n_controls: 999,
+       title: "PC1 por pathway (R = 999; repetición 1)"}
+  # C_w by arm, top to bottom (the rows of the contrast and metric tables).
+  # `masks:
+  # permuted` / `coexp` = the mean over perm_s0001..s{n_permutations} /
+  # coexp_v01..v{n_coexp_versions}.
+  arms:
+    - {arm: clinical_light, masks: [none], group: clinical}
+    - {arm: clinical_full, masks: [none], group: clinical}
+    - {arm: clinical_csf, masks: [none], group: clinical}
+    - {arm: coxnet, masks: [none], group: none}
+    - {arm: pca_cox, masks: [none], group: none}
+    - {arm: vae_cox, masks: [none], group: none}
+    - {arm: pc1_cox, masks: [expert_tau1], group: expert}
+    - {arm: pc1_cox, masks: permuted, group: permuted}
+    - {arm: pae_cox, masks: [expert_tau1], group: expert}
+    - {arm: pae_cox, masks: permuted, group: permuted}
+    - {arm: pae_cox, masks: coexp, group: coexp}
+    - {arm: logit_interval, masks: [none], group: interval}
+    - {arm: hgb_interval, masks: [none], group: interval}
+    - {arm: tabpfn_interval, masks: [none], group: pretrained}
+  # Vertical reference line of the C_w figure.
+  reference_arm: clinical_full
+  # Calibration panels (single-mask rows of the secondary metrics), in reading
+  # order.
+  calibration_arms:
+    - [clinical_light, none]
+    - [clinical_full, none]
+    - [clinical_csf, none]
+    - [coxnet, none]
+    - [pca_cox, none]
+    - [vae_cox, none]
+    - [pc1_cox, expert_tau1]
+    - [pae_cox, expert_tau1]
+    - [logit_interval, none]
+    - [hgb_interval, none]
+    - [tabpfn_interval, none]
+  # Optional PNG copies for a visual check (not versioned); null = none.
+  preview_png_dir: null
+  outputs:
+    forest: ${paths.figures}/stage7_forest_v1.pdf
+    randomization: ${paths.figures}/stage7_randomization_v1.pdf
+    stability: ${paths.figures}/stage7_stability_v1.pdf
+    cw_arms: ${paths.figures}/stage7_cw_arms_v1.pdf
+    calibration: ${paths.figures}/stage7_calibration_v1.pdf
+    cw_table: ${paths.tables}/cw_arms_ci.csv
+    cw_tex: ${paths.tables}/cw_arms_ci.tex
+    log: ${paths.logs}/results_figures.txt

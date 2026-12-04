@@ -1,0 +1,77 @@
+# @package _global_
+# Composition config for `scripts/08_run_ablation.py`.
+#
+# Preregistered primary contrasts: H1 with
+# the pathway autoencoder (decides) and with PC1 per pathway (reference), H3
+# (TabPFN against the comparable logistic regression), and the descriptive
+# Δ_práctico and gradient-boosting contrasts. It only reads the prediction
+# stores and fold tables of the arms and the cohort's labels; nothing is
+# fitted. Needs Gate G0.
+#
+# The config lives in the `experiment` folder, so `base`
+# and the data config are given with absolute paths.
+defaults:
+  - /base
+  - /data: adni
+  - _self_
+
+ablation:
+  # Repetitions of the nested CV entering every contrast (5 x 5, ADR-0024).
+  reps: [1, 2, 3, 4, 5]
+  # Margins in C-index: the first decides, the second is also read
+  # (ADR-0025).
+  margins: [0.03, 0.02]
+  alpha: 0.05
+  # Paired bootstrap of C_w, comparison only (ADR-0024).
+  n_boot: 2000
+  expert: expert_tau1
+  # perm_s0001 ... perm_s0030: the controls of every H1 contrast.
+  n_permutations: 30
+  # Randomization test of the mask: statistic = C_w averaged over
+  # `reps`, against perm_s0001 ... perm_s{n_permutations}.
+  randomization:
+    - {contrast: h1_pae_cox, reps: [1, 2, 3, 4, 5], n_permutations: 30}
+    - {contrast: h1_pc1_cox, reps: [1], n_permutations: 999}
+  # Paired contrasts A - B. `masks: permuted` stands for
+  # perm_s0001 ... perm_s{n_permutations}; their per-fold C are averaged.
+  contrasts:
+    - {name: h1_pae_cox, hypothesis: H1, role: decides, kind: h1,
+       arm_a: pae_cox, mask_a: expert_tau1, arm_b: pae_cox, masks_b: permuted}
+    - {name: h1_pc1_cox, hypothesis: H1, role: reference, kind: h1,
+       arm_a: pc1_cox, mask_a: expert_tau1, arm_b: pc1_cox, masks_b: permuted}
+    - {name: h3, hypothesis: H3, role: decides, kind: noninferiority,
+       arm_a: tabpfn_interval, mask_a: none, arm_b: logit_interval, masks_b: [none]}
+    - {name: practical, hypothesis: "-", role: descriptive, kind: descriptive,
+       arm_a: tabpfn_interval, mask_a: none, arm_b: coxnet, masks_b: [none]}
+    - {name: tabpfn_vs_hgb, hypothesis: "-", role: descriptive, kind: descriptive,
+       arm_a: tabpfn_interval, mask_a: none, arm_b: hgb_interval, masks_b: [none]}
+    - {name: hgb_vs_logit, hypothesis: "-", role: descriptive, kind: descriptive,
+       arm_a: hgb_interval, mask_a: none, arm_b: logit_interval, masks_b: [none]}
+  # Holm across H1 and H3, reported as a check only (ADR-0025).
+  holm_check: [h1_pae_cox, h3]
+  # C_w of every arm; `masks: permuted` = mean over the 30 controls.
+  arms:
+    - {arm: clinical_light, masks: [none]}
+    - {arm: clinical_full, masks: [none]}
+    - {arm: clinical_csf, masks: [none]}
+    - {arm: coxnet, masks: [none]}
+    - {arm: pca_cox, masks: [none]}
+    - {arm: pc1_cox, masks: [expert_tau1]}
+    - {arm: pc1_cox, masks: permuted}
+    - {arm: pae_cox, masks: [expert_tau1]}
+    - {arm: pae_cox, masks: permuted}
+    - {arm: vae_cox, masks: [none]}
+    - {arm: logit_interval, masks: [none]}
+    - {arm: hgb_interval, masks: [none]}
+    - {arm: tabpfn_interval, masks: [none]}
+  # The H1 quantities that the pc1_cox run stored, checked against this
+  # script's own computation.
+  pc1_cox_h1_table: ${paths.tables}/pc1_cox_h1.csv
+  outputs:
+    table: ${paths.tables}/primary_contrasts.csv
+    markdown: ${paths.tables}/primary_contrasts.md
+    folds: ${paths.tables}/primary_contrasts_folds.csv
+    arms: ${paths.tables}/primary_contrasts_arms.csv
+    tex: ${paths.tables}/primary_contrasts.tex
+    arms_tex: ${paths.tables}/primary_contrasts_arms.tex
+    log: ${paths.logs}/primary_contrasts.txt

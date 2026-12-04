@@ -1,0 +1,249 @@
+# Composition config for `scripts/11_reproducibility_record.py`.
+# Stacks the global base config (seed, the pinned splits, `nested_cv`) with the
+# ADNI data config (input, interim and store paths).
+#
+# The script hashes every artifact the results rest on and checks each one
+# against the pin it already has in the repository (docs/reproducibility.md):
+# a config value, a manifest, or a prediction store's metadata. It reads
+# bytes only: no data value and no RID reaches its outputs. Paths are
+# written relative to the repository root, except the two
+# folders that an environment variable places, written `$VARIABLE/<file>` so
+# that the record reads the same on every machine.
+
+defaults:
+  - base
+  - data: adni
+  - _self_
+
+reproducibility:
+  # `record` writes the record (and refuses if any check fails); `verify`
+  # recomputes it and compares it with the written CSV, writing only a log.
+  mode: record
+  # Reload the cohort as the runner does and check that the current interim
+  # files give the data fingerprints recorded in every store.
+  check_data_fingerprint: true
+
+  # ADNI files from LONI IDA, downloaded on 2026-04-27. No earlier pin: this
+  # record is the first.
+  adni:
+    dir: ${paths.adni_data_dir}
+    alias: $ADNI_DATA_DIR
+    files:
+      - ADNIMERGE_27Apr2026.csv
+      - ADNIMERGE_DICT_27Apr2026.csv
+      - CruchagaLab_CSF_SOMAscan7k_Protein_matrix_postQC_20230620.csv
+      - ADNI_Cruchaga_lab_CSF_SOMAscan7k_analyte_information_20_06_2023.csv
+      - ADNI_CruchagaLab_Methods_CSF_SomaScan7K_Proteomic_Data_20230817.pdf
+
+  # TabPFN weights: the files pinned in `configs/model/tabpfn.yaml` (classifiers
+  # and regressors). Same default folder as `.env.example`; an
+  # exported TABPFN_MODEL_CACHE_DIR wins (`.env` is not read).
+  tabpfn:
+    dir: ${oc.env:TABPFN_MODEL_CACHE_DIR,${paths.external}/tabpfn_weights}
+    alias: $TABPFN_MODEL_CACHE_DIR
+    config: ${paths.root}/configs/model/tabpfn.yaml
+
+  # Pathway databases (KEGG 118, Reactome 96, HGNC of 2026-04-28).
+  # MANIFEST.json holds the download dates and provenance.
+  external:
+    - ${paths.external}/pathways/kegg_118.0p_04-30__Apr_26.gmt
+    - ${paths.external}/pathways/reactome_96.gmt
+    - ${paths.external}/pathways/id_mapping.parquet
+    - ${paths.external}/pathways/MANIFEST.json
+  # Supplement of Puerta et al. (2025): three files pinned in that config.
+  aptamer:
+    config: ${paths.root}/configs/aptamer_reliability.yaml
+    dir: ${paths.external}/aptamer_reliability
+
+  # Interim tables (deterministic outputs of scripts 01-04c).
+  interim:
+    - ${data.outputs.cohort_parquet}
+    - ${data.outputs.covariates_parquet}
+    - ${data.outputs.covariates_adr0010_parquet}
+    - ${data.outputs.converter_followup_parquet}
+    - ${data.outputs.decline_slopes_parquet}
+    - ${data.outputs.somascan_raw_parquet}
+    - ${data.outputs.somascan_log2_parquet}
+    - ${data.outputs.batch_metadata_parquet}
+    - ${data.outputs.aptamer_meta_parquet}
+  # Pathway mask (before deduplication).
+  processed:
+    - ${data.outputs.pathway_mask_npz}
+    - ${data.outputs.pathway_meta_parquet}
+
+  # Masks (`scripts/05_build_masks.py`): every file against `manifest.csv`,
+  # and the manifest against the sha256 that these stores recorded when they
+  # read the masks.
+  masks:
+    dir: ${paths.processed}/masks
+    # The PC1-removed variants recorded the same manifest.
+    manifest_pinned_by: [pc1_cox, pae_cox, pc1_cox__nopc1, pae_cox__nopc1]
+    # Also a row of their own (pinned by the manifest).
+    files: [expert_tau1.npz, unassigned_rows.npy]
+  # Reliable aptamers; its sha256 is preregistered and logged in
+  # reports/logs/aptamer_reliability.txt.
+  reliable_list:
+    path: ${paths.processed}/aptamer_reliability/reliable_seqids.txt
+    sha256: cf0ae997a3acbf77fc7f8b677bab271f91bca8d26864eda8db498cdb684719e3
+    source: ADR-0025 item 7.4
+
+  # Co-expression masks (every file against its manifest) and the
+  # fold cache (every matrix against the sha256 in its metadata,
+  # whose input fingerprint must be the one the interim files give now). The
+  # fold cache also holds the PC1-removed matrices of repetition 1
+  # (`zscore_nopc1_*`, written by scripts/03h_fold_cache.py).
+  coexp_dir: ${data.outputs.coexp_dir}
+  fold_cache_dir: ${data.outputs.fold_cache_dir}
+
+  # Prediction stores (the main arms, and the PC1-removed variants named
+  # `<arm>__nopc1`): every file against the store's `.meta.json`; the
+  # revision and time of the run read from the arm's log. `machine` is where
+  # the arm ran (`PC`: a laptop with an Intel i5-1235U; `Mac`: an Apple M5)
+  # and `device` its torch device; `proteome` says which data
+  # fingerprint the store must carry (with or without proteome).
+  stores:
+    - {arm: clinical_light, machine: PC, device: cpu, proteome: false,
+       log: "${paths.logs}/baseline_clinical_light.txt"}
+    - {arm: clinical_full, machine: PC, device: cpu, proteome: false,
+       log: "${paths.logs}/baseline_clinical_full.txt"}
+    - {arm: clinical_csf, machine: PC, device: cpu, proteome: false,
+       log: "${paths.logs}/baseline_clinical_csf.txt"}
+    - {arm: coxnet, machine: PC, device: cpu, proteome: true,
+       log: "${paths.logs}/baseline_coxnet.txt"}
+    - {arm: pca_cox, machine: PC, device: cpu, proteome: true,
+       log: "${paths.logs}/baseline_pca_cox.txt"}
+    - {arm: pc1_cox, machine: Mac, device: cpu, proteome: true,
+       log: "${paths.logs}/baseline_pc1_cox.txt"}
+    - {arm: logit_interval, machine: PC, device: cpu, proteome: true,
+       log: "${paths.logs}/interval_logit_interval.txt"}
+    - {arm: hgb_interval, machine: Mac, device: cpu, proteome: true,
+       log: "${paths.logs}/interval_hgb_interval.txt"}
+    - {arm: pae_cox, machine: Mac, device: cpu, proteome: true,
+       log: "${paths.logs}/representations_pae_cox.txt"}
+    - {arm: vae_cox, machine: Mac, device: cpu, proteome: true,
+       log: "${paths.logs}/representations_vae_cox.txt"}
+    - {arm: tabpfn_interval, machine: Mac, device: mps, proteome: true,
+       log: "${paths.logs}/tabpfn_interval.txt"}
+    - {arm: pae_cox__nopc1, machine: Mac, device: cpu, proteome: true,
+       log: "${paths.logs}/representations_pae_cox__nopc1.txt"}
+    - {arm: pc1_cox__nopc1, machine: Mac, device: cpu, proteome: true,
+       log: "${paths.logs}/baseline_pc1_cox__nopc1.txt"}
+
+  # Result tables behind the reported results (no earlier pin).
+  results:
+    - ${paths.tables}/baseline_clinical.csv
+    - ${paths.tables}/baseline_clinical_cw.csv
+    - ${paths.tables}/mask_summary.csv
+    - ${paths.tables}/dominant_axis.csv
+    - ${paths.tables}/dominant_axis_perm_reference.csv
+    - ${paths.tables}/coexpression_masks.csv
+    - ${paths.tables}/pc1_cox_h1.csv
+    - ${paths.tables}/tabpfn_importance.parquet
+    - ${paths.tables}/stability_nodes.parquet
+    - ${paths.tables}/stability_masks.csv
+    - ${paths.tables}/stability_top20.csv
+    - ${paths.tables}/stability_fits.csv
+    - ${paths.tables}/primary_contrasts.csv
+    - ${paths.tables}/primary_contrasts_arms.csv
+    - ${paths.tables}/primary_contrasts_folds.csv
+    - ${paths.tables}/secondary_contrasts.csv
+    - ${paths.tables}/secondary_contrasts_folds.csv
+    - ${paths.tables}/secondary_metrics.csv
+    - ${paths.tables}/secondary_metrics_folds.csv
+    - ${paths.tables}/secondary_metrics_calibration.csv
+    - ${paths.tables}/secondary_metrics_calibration_reps.csv
+    - ${paths.tables}/cw_arms_ci.csv
+    - ${paths.tables}/table1_cohort.csv
+    # Delta_bio-perp sensitivity (train-fold PC1 removed).
+    - ${paths.tables}/pc1_cox__nopc1_h1.csv
+    - ${paths.tables}/sensitivities_preregistered.csv
+    - ${paths.tables}/sensitivities_preregistered_folds.csv
+  # Files that hold the time of the run, so that a rerun gives other bytes
+  # with the same content (their hash identifies this copy only).
+  not_byte_stable:
+    stability_fits.csv: "has a seconds column"
+
+  # Folders summarised by one digest, without pins.
+  collections:
+    - path: ${paths.interim}/stability
+      pattern: "*.npz"
+      note: "stability checkpoints; the npz files hold the time of writing"
+    - path: ${paths.interim}/tabpfn_importance
+      pattern: "*"
+      note: "TabPFN importance checkpoints; the JSON files hold timings"
+    - path: ${paths.root}/outputs/optuna
+      pattern: "*.db"
+      note: "Optuna studies of the autoencoder and VAE arms; SQLite with trial timestamps"
+    - path: ${paths.root}/outputs/optuna/pae_cox__nopc1
+      pattern: "*.db"
+      note: "Optuna studies of the PC1-removed variant; SQLite with trial timestamps"
+
+  # The LaTeX table of the main hashes (reproducibility_hashes.tex):
+  # logical paths, with an optional label (LaTeX); without one the file name
+  # is printed.
+  latex_table:
+    - section: Datos de ADNI
+      rows:
+        - {path: $ADNI_DATA_DIR/ADNIMERGE_27Apr2026.csv,
+           label: "ADNIMERGE (27/04/2026)"}
+        - {path: $ADNI_DATA_DIR/ADNIMERGE_DICT_27Apr2026.csv,
+           label: "Diccionario de ADNIMERGE"}
+        - {path: $ADNI_DATA_DIR/CruchagaLab_CSF_SOMAscan7k_Protein_matrix_postQC_20230620.csv,
+           label: "Matriz SomaScan 7K (20/06/2023)"}
+        - {path: $ADNI_DATA_DIR/ADNI_Cruchaga_lab_CSF_SOMAscan7k_analyte_information_20_06_2023.csv,
+           label: "Información de los analitos"}
+        - {path: $ADNI_DATA_DIR/ADNI_CruchagaLab_Methods_CSF_SomaScan7K_Proteomic_Data_20230817.pdf,
+           label: "Métodos de la matriz (PDF)"}
+    - section: Particiones
+      rows:
+        - {path: data/processed/cv_splits.pkl, label: "Repetición 1"}
+        - {path: data/processed/cv_splits_rep2.pkl, label: "Repetición 2"}
+        - {path: data/processed/cv_splits_rep3.pkl, label: "Repetición 3"}
+        - {path: data/processed/cv_splits_rep4.pkl, label: "Repetición 4"}
+        - {path: data/processed/cv_splits_rep5.pkl, label: "Repetición 5"}
+    - section: Máscaras y preprocesado
+      rows:
+        - {path: data/processed/masks/expert_tau1.npz,
+           label: "Máscara experta"}
+        - {path: data/processed/masks/manifest.csv,
+           label: "Manifiesto de las 1.096 máscaras"}
+        - {path: data/interim/coexp/manifest.csv,
+           label: "Manifiesto de la co-expresión"}
+        - {path: data/processed/aptamer_reliability/reliable_seqids.txt,
+           label: "Aptámeros fiables"}
+        - {path: "fingerprint:fold_inputs",
+           label: "Entrada del preprocesado"}
+        - {path: "data/interim/folds/**/*.parquet",
+           label: "Matrices de las 100 particiones (y de 20 sin la PC1)"}
+    - section: Pesos de TabPFN
+      rows:
+        - {path: $TABPFN_MODEL_CACHE_DIR/tabpfn-v3.5-20260909.safetensors,
+           label: "TabPFN-3.5"}
+        - {path: $TABPFN_MODEL_CACHE_DIR/tabpfn-v2.5-classifier-v2.5_default.ckpt,
+           label: "RealTabPFN-2.5, clasificador"}
+        - {path: $TABPFN_MODEL_CACHE_DIR/tabpfn-v2.5-regressor-v2.5_real.ckpt,
+           label: "RealTabPFN-2.5, regresor"}
+    - section: Predicciones de cada brazo
+      rows:
+        - {path: "fingerprint:cohort_clinical", label: "Datos sin proteoma"}
+        - {path: "fingerprint:cohort_proteome", label: "Datos con proteoma"}
+        - {path: data/processed/predictions/clinical_light.parquet}
+        - {path: data/processed/predictions/clinical_full.parquet}
+        - {path: data/processed/predictions/clinical_csf.parquet}
+        - {path: data/processed/predictions/coxnet.parquet}
+        - {path: data/processed/predictions/pca_cox.parquet}
+        - {path: data/processed/predictions/pc1_cox.parquet}
+        - {path: data/processed/predictions/logit_interval.parquet}
+        - {path: data/processed/predictions/hgb_interval.parquet}
+        - {path: data/processed/predictions/pae_cox.parquet}
+        - {path: data/processed/predictions/vae_cox.parquet}
+        - {path: data/processed/predictions/tabpfn_interval.parquet}
+        - {path: data/processed/predictions/pae_cox__nopc1.parquet}
+        - {path: data/processed/predictions/pc1_cox__nopc1.parquet}
+
+  outputs:
+    hashes: ${paths.tables}/reproducibility_hashes.csv
+    stores: ${paths.tables}/reproducibility_stores.csv
+    tex: ${paths.tables}/reproducibility_hashes.tex
+    log: ${paths.logs}/reproducibility.txt
+    verify_log: ${paths.logs}/reproducibility_verify.txt

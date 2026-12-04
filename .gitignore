@@ -1,0 +1,53 @@
+# Data: never versioned (only the folder structure is kept)
+data/**
+!data/
+!data/**/
+!data/**/.gitkeep
+
+# Environment variables and credentials
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+
+# Python
+__pycache__/
+*.py[cod]
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Virtual environments
+venv/
+.venv/
+env/
+
+# Testing, typing and linting
+.pytest_cache/
+pytest-cache-files-*/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# IDEs and OS files
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Models, run outputs and logs
+*.pth
+*.pt
+*.ckpt
+*.pkl
+*.parquet
+*.npz
+*.npy
+outputs/
+multirun/
+reports/logs/**
+!reports/logs/.gitkeep

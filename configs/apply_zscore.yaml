@@ -1,0 +1,27 @@
+# Composition config for `scripts/03d_apply_zscore.py`.
+# Stacks the global base config (paths, seed, splits) with the same ADNI data
+# config used by the earlier data scripts (file locations, cohort criteria,
+# output paths).
+#
+# The z-score normalizer is invoked per outer/inner fold by the downstream
+# nested-CV machinery; the script here drives the 5 outer folds of the
+# canonical CV structure (`cv_splits.pkl`; applying ComBat then median
+# imputation first, since z-score requires a dense input), computes per-fold
+# pre/post-normalization statistics, and emits a single audit log verifying
+# the train-fold post-transform column means ≈ 0 and sds ≈ 1.
+#
+# No per-fold parquet output is persisted: the (means, stds) are
+# deterministic given the splits and the post-ComBat/post-imputation matrix,
+# so re-running the per-fold loop inside downstream stages is cheap and
+# aligns with the "no-global-artifact" pattern pinned by ADR-0014 (ComBat)
+# and ADR-0016 (median imputation).
+
+defaults:
+  - base
+  - data: adni
+  - _self_
+
+# Z-score audit-log destination; the path lives here so no script hardcodes
+# it.
+zscore:
+  audit_log: ${paths.logs}/zscore_audit.txt

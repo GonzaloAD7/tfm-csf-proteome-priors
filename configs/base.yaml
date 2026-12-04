@@ -1,0 +1,111 @@
+# Base Hydra config.
+# Global keys consumed by every script; model/data/experiment configs compose
+# on top of this via Hydra's `defaults` list.
+#
+# Paths:
+#   * Internal repo paths (data/, reports/) resolve relative to `paths.root`,
+#     which Hydra binds to the invocation directory (`runtime.cwd`).
+#   * External dataset directories come from environment variables documented
+#     in `.env.example`. Fallback defaults under `paths.raw` keep tests and the
+#     smoke script usable without a real `.env`.
+
+defaults:
+  - _self_
+  - model: pathway_ae
+
+seed: 42
+
+device: ${oc.env:TFM_DEVICE,cpu}
+
+paths:
+  root: ${hydra:runtime.cwd}
+  data: ${paths.root}/data
+  raw: ${paths.data}/raw
+  interim: ${paths.data}/interim
+  processed: ${paths.data}/processed
+  external: ${paths.data}/external
+  reports: ${paths.root}/reports
+  figures: ${paths.reports}/figures
+  tables: ${paths.reports}/tables
+  logs: ${paths.reports}/logs
+  adni_data_dir: ${oc.env:ADNI_DATA_DIR,${paths.raw}/adni}
+
+logging:
+  level: ${oc.env:TFM_LOG_LEVEL,INFO}
+  dir: ${paths.logs}
+
+# Subject-level nested CV splits.
+# Stratification scheme is fixed to ``event_x_apoe4_carrier`` per ADR-0006
+# (4-cell scheme; supersedes a 6-cell APOE4 ∈ {0,1,2} scheme). Only this
+# value is accepted by ``tfm.data.splits.make_nested_cv_splits``; the
+# dose-response axis is left to a post-hoc subgroup analysis.
+splits:
+  n_outer: 5
+  n_inner: 3
+  strat: event_x_apoe4_carrier
+  # ADR-0024: the nested CV is repeated 5 times with different
+  # partitions (5 × 5, J = 25 outer evaluations). Repetition r is
+  # `make_nested_cv_splits` with `seeds[r - 1]`: repetition 1 is the original
+  # file `cv_splits.pkl` (seed 42, the global seed), repetitions 2 to 5 are
+  # `cv_splits_rep{r}.pkl` (seeds 43 to 46; `scripts/03e_make_repeated_splits.py`).
+  # The seeds live here, not in `configs/make_repeated_splits.yaml`, because
+  # `tfm.data.repeated_splits.load_repeated_splits(cfg)` reads them from every
+  # script's config. It also refuses a file whose sha256 differs from its pin
+  # below (a stale copy on another machine, or a scikit-learn that shuffles
+  # differently). Repetition 1's pin is ADR-0024's; repetitions 2 to 5 were
+  # pinned from `reports/logs/repeated_splits.txt` (null = not pinned yet).
+  repeated:
+    seeds: [42, 43, 44, 45, 46]
+    sha256:
+      - "2bed70036cf0f345617335622a7141c79590e97002d4ec05d1833d1832db67ed"
+      - "2c62cff52ef23051f096e7da725779e75ef046acdcb582b5383fa0ec05c640a8"
+      - "4900c5528e788262f1a07fd513766ef9347e174df27ca2005611c317d67d55bb"
+      - "4fe29f17894204b3604322714ba848fb1826f163db09580c64a8bc5413ebd2f0"
+      - "94bb551e48e761f984b5b574c856207145d8177709bc9d71542f83726fac9c4c"
+
+# Preregistration gate G0 (ADR-0017, ADR-0028): ADR-0017 to ADR-0026
+# accepted and the preregistration registered. Only the author sets
+# `g0_passed: true`, after registering. `run_nested_cv` refuses every arm with
+# proteomic inputs on the real cohort while it is false, and a command-line
+# override cannot open it.
+preregistration:
+  g0_passed: true
+
+# Generic nested-CV runner and prediction store
+# (`tfm.training.nested_cv`; ADR-0024). Read by every script that runs an arm,
+# through `runner_options_from_config(cfg)`, `store_from_config(cfg)` and
+# `load_cohort_data(cfg)`; the store paths are in `configs/data/adni.yaml`.
+nested_cv:
+  # Worker processes over (repetition, outer fold), and torch/BLAS threads of
+  # each worker (ADR-0027). Results do not depend on either.
+  n_jobs: 4
+  threads_per_worker: 1
+  # Converters' censoring time C_i (`tfm.data.outcomes.CENSOR_COLUMNS`):
+  # `data_end` = the end of the ADNIMERGE data, 2023-09-06: converters keep
+  # far less follow-up after converting than non-converters, so C_i is the
+  # administrative end of follow-up (ADR-0023 item 7).
+  # `last_visit` and `phase_end` are sensitivities.
+  converter_censoring: data_end
+  # Uno's C is truncated at tau days. 1461 = 48 months = 4 x 365.25, the
+  # preregistered value. Changing it changes the identity of every store.
+  uno_tau_days: 1461
+  # Horizons, in days, of the time-dependent AUC columns of the fold tables
+  # (24 and 36 months, as preregistered).
+  auc_days:
+    auc_24: 730
+    auc_36: 1095
+  # Horizons, in days, at which an arm with `predict_survival` stores
+  # S(t | x) as `surv_<days>` columns: every quarter up to 48 months, with
+  # the 24- and 36-month horizons at 730 and 1,095 days. A storage choice so
+  # that the secondary metrics (Brier, calibration) need no refit; it fixes
+  # no analysis.
+  survival_times_days:
+    [91, 183, 274, 365, 457, 548, 639, 730, 822, 913, 1004, 1095, 1187, 1278,
+     1370, 1461]
+  # Also store the inner-validation predictions of every mask (true), of a
+  # list of mask ids, or of none (false). The nested-stacking analysis needs
+  # them; they cost three extra fits per mask and seed.
+  store_inner_predictions: true
+  # Read and write the preprocessed fold matrices in
+  # `data.outputs.fold_cache_dir` (identical to recomputing them).
+  use_fold_cache: true

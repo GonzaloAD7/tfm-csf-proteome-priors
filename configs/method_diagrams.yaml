@@ -1,0 +1,58 @@
+# Composition config for `scripts/04e_method_diagrams.py`.
+# Outcome-free method diagrams. Measured numbers are read from files (mask
+# files, the fold-pipeline audit table, the TabPFN
+# config); the design values that live in no file are listed
+# under `design`, each with its source. Nothing here is a result.
+
+defaults:
+  - base
+  - data: adni
+  - _self_
+
+method_diagrams:
+  masks_dir: ${paths.processed}/masks
+  expert: expert_tau1
+  # Per-fold sizes of the fold-pipeline audit (outer and inner folds of the 5
+  # repetitions).
+  fold_audit_table: ${paths.tables}/fold_pipeline_audit.csv
+  # Read as plain YAML for the pinned TabPFN values.
+  tabpfn_config: ${paths.root}/configs/model/tabpfn.yaml
+  # Minimum stratum size of the primary control (ADR-0021 item 1).
+  min_stratum_size: 200
+  design:
+    # ADR-0008.
+    kegg_release: 118
+    reactome_release: 96
+    # ADR-0015: pathways kept with 5 to 200 proteins.
+    pathway_size_range: [5, 200]
+    # ADR-0020 item 3: dedup threshold.
+    tau: 1
+    # ADR-0020 item 4: dense-block sizes.
+    dense_block_sizes: [8, 16, 32]
+    # ADR-0021 item 5: permuted masks per analysis.
+    n_masks_prediction: 30
+    n_masks_stability: 99
+    n_masks_pc1: 999
+    # ADR-0021 item 4: co-expression versions per fold.
+    n_coexp_versions: 10
+    # Equal budget across arms: Optuna trials (ADR-0022 item 9) and
+    # prediction seeds.
+    n_optuna_trials: 20
+    n_seeds_prediction: 5
+    # ADR-0022 item 10: alpha values of the Cox ridge head.
+    n_cox_alphas: 12
+    # ADR-0023 item 6: number of intervals K (K - 1 boundaries).
+    interval_K: 5
+    # ADR-0023 item 3: preselected proteins for RealTabPFN-2.5.
+    preselection_k: [250, 500, 1000, 2000]
+    # ADR-0025 item 1.
+    margin: 0.03
+  figures:
+    study_design: ${paths.figures}/stage3_study_design_v1.pdf
+    nested_cv: ${paths.figures}/stage3_nested_cv_v1.pdf
+    pathway_ae: ${paths.figures}/stage3_pathway_ae_v1.pdf
+    mask_construction: ${paths.figures}/stage3_mask_construction_v1.pdf
+    tabpfn_intervals: ${paths.figures}/stage3_tabpfn_intervals_v1.pdf
+  log: ${paths.logs}/method_diagrams.txt
+  # Optional directory for PNG previews (not part of the outputs).
+  preview_png_dir: null

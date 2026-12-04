@@ -1,0 +1,39 @@
+# Composition config for `scripts/03g_fold_pipeline_audit.py`.
+# Stacks the global base config (seed, `splits:` with the pinned repeated
+# splits) with the ADNI data config (log2 proteome, plates, split
+# files, `fold_cache_dir`).
+#
+# The script runs `tfm.data.fold_pipeline.preprocess_fold` on every fold of
+# the repeated nested CV and writes an audit of aggregates (counts, fractions,
+# timings; no RIDs). It reads no outcome, so it is pre-G0.
+
+defaults:
+  - base
+  - data: adni
+  - _self_
+
+fold_pipeline:
+  # Fold levels to audit with the base variant (ComBat → median → z-score):
+  # `outer` = the 25 outer train/test pairs, `inner` = the 75 inner
+  # train/validation pairs.
+  levels: [outer, inner]
+  # Repetitions whose outer folds are also run with `remove_pc1=True`
+  # (Δ_bio⊥, ADR-0025 sensitivity 3, which uses repetition 1 only).
+  pc1_reps: [1]
+  # Write the float32 fold matrices to `data.outputs.fold_cache_dir`
+  # (about 9.5 MB per fold and variant, ~1 GB for 100 folds). The audit does
+  # not need it; later scripts may turn it on.
+  use_cache: false
+  # Worker processes (one fold per task) and BLAS threads per worker. A fold
+  # takes about 16 s on the i5-1235U, most of it in ComBat (pure Python).
+  n_workers: 4
+  blas_threads_per_worker: 1
+  # Tolerance band for the float32 train outputs of the base variant:
+  # max |column mean| and max |column sd − 1| (ddof = 0), and for the PC1
+  # variant max |score on the removed PC1|.
+  check_tol: 1.0e-5
+  # Smoke runs only: run just the first N fold runs (null = all). The audit
+  # files of a smoke run are overwritten by the next full run.
+  max_jobs: null
+  audit_log: ${paths.logs}/fold_pipeline_audit.txt
+  audit_table: ${paths.tables}/fold_pipeline_audit.csv

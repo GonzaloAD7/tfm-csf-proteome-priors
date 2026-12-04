@@ -1,0 +1,55 @@
+# Composition config for `scripts/10b_cohort_figures.py`.
+#
+# Descriptive cohort figures and the cohort's Table 1: the cohort flow from
+# the participants with a CSF SomaScan sample to the analysis cohorts, the
+# Kaplan-Meier curves of conversion (overall and by APOE4 carrier), and Table
+# 1 (converters against censored patients) with Abeta42 clipped as in
+# ADR-0018. No proteome value is read and no model is fitted: the SomaScan
+# matrix is read for its RID and visit columns only. Aggregates only.
+
+defaults:
+  - base
+  - data: adni
+  - _self_
+
+cohort_figures:
+  # Logs whose counts the flow diagram must reproduce (cohort builder and
+  # outcomes script).
+  cohort_stats_log: ${paths.logs}/cohort_stats.txt
+  outcomes_log: ${paths.logs}/outcomes.txt
+  # Decline outcome of the flow (CDR-SB slope over the first 4 years).
+  decline_measure: cdrsb
+  decline_window_years: 4.0
+  # Kaplan-Meier: horizons of the number-at-risk rows (days); the number at
+  # day 0 is in the legend. With day 0 they are also the ticks of the time
+  # axis, which is in days (v2 of the figure; v1 had the axis in years).
+  at_risk_days: [365, 730, 1095, 1461, 1826, 2191]
+  km_xmax_days: 2191
+  # Table 1 rows (covariates of the 9-covariate clinical model, the MCI
+  # subtype and the three CSF biomarkers). `decimals` of median [IQR].
+  table1_variables:
+    - {column: age, label: "Edad (años)", kind: continuous, decimals: 1}
+    - {column: female, label: "Mujeres", kind: binary, value: 1}
+    - {column: education, label: "Educación (años)", kind: continuous, decimals: 0}
+    - {column: apoe4_carrier, label: "Portadores de APOE4", kind: binary, value: 1}
+    - {column: apoe4, label: "Alelos APOE4", kind: categorical, levels: [0, 1, 2]}
+    - {column: lmci, label: "DCL tardío (LMCI)", kind: binary, value: 1}
+    - {column: mmse, label: "MMSE", kind: continuous, decimals: 0}
+    - {column: cdrsb, label: "CDR-SB", kind: continuous, decimals: 1}
+    - {column: adas13, label: "ADAS13", kind: continuous, decimals: 1}
+    - {column: faq, label: "FAQ", kind: continuous, decimals: 0}
+    - {column: ravlt_immediate, label: "RAVLT inmediato", kind: continuous, decimals: 0}
+    - {column: abeta42, label: "A$\\beta_{42}$ (pg/mL)", kind: continuous, decimals: 0}
+    - {column: ttau, label: "Tau total (pg/mL)", kind: continuous, decimals: 0}
+    - {column: ptau181, label: "pTau181 (pg/mL)", kind: continuous, decimals: 1}
+  # Horizon of the early-conversion count in the follow-up rows.
+  early_conversion_days: 730
+  # Optional PNG copies for a visual check (not versioned); null = none.
+  preview_png_dir: null
+  outputs:
+    flow: ${paths.figures}/stage7_cohort_flow_v1.pdf
+    km: ${paths.figures}/stage1_km_apoe4_carrier_v2.pdf
+    table1_csv: ${paths.tables}/table1_cohort.csv
+    table1_tex: ${paths.tables}/table1_cohort.tex
+    table1_md: ${paths.tables}/table1_cohort.md
+    log: ${paths.logs}/cohort_figures.txt

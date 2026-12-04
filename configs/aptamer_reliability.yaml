@@ -1,0 +1,50 @@
+# Composition config for `scripts/05b_reliable_aptamers.py`: the list of
+# reliable aptamers of the preregistered sensitivity (ADR-0025 item 7.4).
+#
+# Metadata only (pre-G0): the published supplement of Puerta et al. (2025),
+# this study's aptamer manifest and the expert mask. No patient value and no
+# outcome is read. The supplement's association columns (Aβ42, p-tau, MMSE…
+# in the ACE cohort) are never used.
+
+defaults:
+  - base
+  - data: adni
+  - _self_
+
+aptamer_reliability:
+  source:
+    citation: >-
+      Puerta et al. (2025), Int. J. Mol. Sci. 26(1):286,
+      doi:10.3390/ijms26010286 (PMC11720409)
+    # The PMC link of the supplement serves an HTML "Preparing to download"
+    # page to scripts, so the archive comes from Europe PMC's supplementary
+    # files endpoint, which zips every supplementary file of the article.
+    url: https://www.ebi.ac.uk/europepmc/webservices/rest/PMC11720409/supplementaryFiles
+    downloaded: "2026-11-27"
+    dir: ${paths.external}/aptamer_reliability
+    archive: europepmc_PMC11720409_supplementary.zip
+    archive_sha256: 35c47819a26b400ac4b241c891f5d39a6ed369e152387b3cd101e15078d2e053
+    # The article's own supplementary archive, inside the Europe PMC zip.
+    member: ijms-26-00286-s001.zip
+    member_sha256: acd87c191a5c3797a87a0c2e0b4841657b9995076e48b215e55275cbb8cc20c1
+    workbook: 20230626_Tables_v12.xlsx
+    workbook_sha256: ea769404cb5a83f0274b1583900dcb8c3679e8824c42e11c8165460e3213c442
+    # The per-aptamer table. The article's text cites "Supplementary Table
+    # S2" for the intra-platform correlations, but in the workbook Table 2 is
+    # only the summary of the categories; the per-aptamer values are here.
+    sheet: Supplementary Table 1
+  # Reliable = intra-platform Spearman rho >= 0.5 between SomaScanA and
+  # SomaScanB (the paper's GOOD category; scores 1-3 and A).
+  min_rho: 0.5
+  # Paper, Sections 2.4.1 and 2.4.3: 2,428 aptamers (2,434 aptamer-Olink rows).
+  expected:
+    n_reliable_source: 2428
+    n_rows_reliable_source: 2434
+  # Descriptive only: what the restriction does to the expert mask (the
+  # reliable-aptamer sensitivity keeps nodes with at least this many reliable
+  # proteins).
+  expert_mask_npz: ${paths.processed}/masks/expert_tau1.npz
+  expert_mask_sha256: 7511a15364a8d7d479cc62d0be17236c11cd8095d33b5d9e523dcfad6581c085
+  min_node_size: 5
+  output_list: ${paths.processed}/aptamer_reliability/reliable_seqids.txt
+  log: ${paths.logs}/aptamer_reliability.txt

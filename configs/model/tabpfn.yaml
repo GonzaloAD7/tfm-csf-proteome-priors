@@ -1,0 +1,182 @@
+# TabPFN arm (ADR-0023). Values pinned with
+# `scripts/03f_tabpfn_feasibility.py`; the detail is in
+# `reports/logs/tabpfn_feasibility.txt` (not versioned; the run on the Apple
+# M5 is kept as `reports/logs/tabpfn_feasibility_mac.txt`), summarized in
+# `docs/reproducibility.md`. The arm (`tfm.models.tabpfn_arm`) reads
+# these values and adds its own settings below them. Change a pinned
+# value only through an ADR.
+#
+# Local only (ADNI DUA, Appendix A): the weights live in TABPFN_MODEL_CACHE_DIR
+# (set in `.env`, outside git), every download path is closed
+# (HF_HUB_OFFLINE=1) and the run happens inside `tfm.models.tabpfn_local.
+# block_network`. tabpfn 10.2.0 has no telemetry code; TABPFN_DISABLE_TELEMETRY
+# is still set.
+
+name: tabpfn
+
+# Exact pin, also in pyproject.toml. The script stops if the installed
+# version differs.
+package_version: "10.2.0"
+
+seed: ${seed}
+# Device for TabPFN: `cpu` on a laptop CPU (Intel i5-1235U); on an Apple M5
+# GPU run with `model.device=mps`. One TabPFN arm runs whole on one
+# device: probabilities differ between devices.
+device: cpu
+# `auto` lets tabpfn decide: full precision on that CPU (no fast bf16), fp16
+# autocast on `mps`/`cuda`. On the Apple M5 (`mps`, feasibility script) `auto`
+# passed the determinism check (two fits per process, max |diff| 0, both
+# pinned models; a second 03f run reproduced the same probability sha256), so
+# it stays; `float32` is the fallback if a later check on `mps` fails.
+inference_precision: auto
+weights_dir: ${oc.env:TABPFN_MODEL_CACHE_DIR,${paths.external}/tabpfn_weights}
+# The interval table has ~960 train rows, above the 1,000-row CPU limit of
+# TabPFN-2.5 in some folds; this lifts only that limit.
+allow_cpu_large_dataset: true
+# 0 = every ensemble member in its own forward pass. TabPFN-3.5 otherwise
+# batches its members (budget 32,768 rows, meant for GPUs): on the interval
+# table the 10 members ran as one pass and committed ~18 GB on a 16 GB
+# laptop (first feasibility attempt, killed). TabPFN-2.5 never batches.
+# Pinned because it also fixes the floating-point summation order.
+max_batched_estimator_rows: 0
+
+# Formulation of the arm (ADR-0023 items 6 and 9): one classifier on the
+# pooled interval table with t_k as a feature. With the checkpoints' own
+# feature subsampling most ensemble members never see t_k (seed 42, synthetic
+# table: TabPFN-3.5 at 7,006 columns 0 of 8; RealTabPFN-2.5 at k = 1,000 6 of
+# 8 and at k = 2,000 2 of 8). `time_first` makes t_k column 0 and switches
+# the subsampling to `constant_and_balanced` with one constant column, so
+# every member sees t_k and the proteins are dealt round-robin among the
+# members. Raising max_features_per_estimator instead is outside what the
+# checkpoints were built for (2.5 model card: "Not tested for ... > 2000
+# features"; members of 500 columns) and multiplies the cost (log, section
+# 5). The comparators use the same pooled table. Plan B (ADR-0023 item 9):
+# one classifier per boundary if the arm finds that t_k is still ignored.
+formulation: pooled
+time_column:
+  name: t_k
+  position: 0
+  unit: years
+  # t_k is typed numerical because it has 4 distinct values and
+  # MIN_UNIQUE_FOR_NUMERICAL_FEATURES = 4. With fewer than 4 boundaries it
+  # would become categorical (and TabPFN-3.5 shuffles categorical codes), so
+  # the arm asserts the modality after every fit.
+  required_modality: numerical
+
+# Classifiers (conversion).
+models:
+  tabpfn_v3_5:
+    # Selected with create_default_for_version(ModelVersion.V3_5); one
+    # checkpoint for classifier and regressor.
+    version: V3_5
+    file: tabpfn-v3.5-20260909.safetensors
+    sha256: ece4d67eadfea42eb0e610df5189bea60cb7f31073d81e9c7a019b76eacf0be3
+    # Checkpoint: 8 estimators of 768 columns each. At 7,006 columns, with
+    # seed 42 none of the 8 sees t_k and 12.3% of the columns are never seen.
+    # With time_first each member gets t_k + 767 proteins; 10 is the smallest
+    # count that covers all 7,005 proteins (9 x 767 = 6,903).
+    n_estimators: 10
+    feature_subsampling: time_first
+    ignore_pretraining_limits: false
+  realtabpfn_v2_5:
+    # RealTabPFN-2.5 = the package's default 2.5 classifier, which the model
+    # card marks as finetuned on real data. Loaded with model_path.
+    version: V2_5
+    file: tabpfn-v2.5-classifier-v2.5_default.ckpt
+    sha256: 5d7170e2d3af01f9c501bb09ec3bd12e9944f8604de18002c647873c6ec04a12
+    # Checkpoint: "auto" (8 at these widths), members of at most 500 columns.
+    n_estimators: 8
+    feature_subsampling: time_first
+    # k = 2,000 proteins + t_k = 2,001 columns, one above the checkpoint's
+    # MAX_NUMBER_OF_FEATURES (2,000), which raises unless this is true.
+    ignore_pretraining_limits: true
+
+# Permutation importance (classifier and regressor arms), set up to be as
+# fast as possible: one fit per outer fold with
+# the train context cached, so each permuted predict runs only the test
+# rows (about 4x cheaper than refitting the context, not measured).
+# `kv_cache_precision: auto` keeps the cache in the computed dtype; the
+# TabPFN-3.x default (null -> int8) quantizes it and changes predictions.
+# The arm's tests check on synthetic data that cached and uncached
+# predictions agree; if the cache does not fit in GPU memory,
+# `keep_cache_on_device: false` keeps the cache in CPU memory.
+permutation_importance:
+  fit_mode: fit_with_cache
+  kv_cache_precision: auto
+  keep_cache_on_device: true
+  # Preregistered: the 500 proteins with the largest |z_g| of each
+  # fold's preselection, repetition 1 only. Fewer needs an ADR.
+  n_proteins: 500
+  repetitions: [1]
+
+# Arm `tabpfn_interval` (`tfm.models.tabpfn_arm`): the five configurations
+# of the preregistered grid, in
+# order (ties of the mean inner C go to the earlier one). Each uses a pinned
+# model of `models` and a feature option of the interval arms: `all`, or the
+# k proteins with the largest univariate Cox |z| on the train fold.
+arm:
+  configs:
+    - {name: v3_5_all, model: tabpfn_v3_5, features: all}
+    - {name: v2_5_k250, model: realtabpfn_v2_5, features: 250}
+    - {name: v2_5_k500, model: realtabpfn_v2_5, features: 500}
+    - {name: v2_5_k1000, model: realtabpfn_v2_5, features: 1000}
+    - {name: v2_5_k2000, model: realtabpfn_v2_5, features: 2000}
+  # The runner stores inner-fold predictions by refitting the chosen
+  # configuration on each inner train fold. Those are the tuning's
+  # own fits (same fold, configuration and seed; TabPFN is deterministic for
+  # a fixed seed), so the arm serves their probabilities instead of refitting
+  # (75 fits saved over the 25 outer folds; tested equal to a refit).
+  reuse_tuning_fits: true
+
+# Regressors (CDR-SB slope, ADR-0023 item 10). No time column.
+regressors:
+  tabpfn_v3_5:
+    version: V3_5
+    file: tabpfn-v3.5-20260909.safetensors
+    sha256: ece4d67eadfea42eb0e610df5189bea60cb7f31073d81e9c7a019b76eacf0be3
+  realtabpfn_v2_5:
+    # The real-data finetuned 2.5 regressor; the package default
+    # (`..._default.ckpt`, sha256 6e0308b7…) is synthetic-only.
+    version: V2_5
+    file: tabpfn-v2.5-regressor-v2.5_real.ckpt
+    sha256: 8ab42d2d0abe3886a2c54a336b2abf251658a23a9b3f6559c4fdf0c024f48e63
+
+# Downloaded but not pinned (kept for the record).
+unpinned:
+  tabpfn-v2.5-classifier-v2.5_real-large-features.ckpt: 714edb9e075a4deb0a9ac20df4831469fefa621c03157880b223da2d0a6ae89d
+  tabpfn-v2.5-regressor-v2.5_default.ckpt: 6e0308b7e5f3a8325b798b96d986b2b282c3608b1cda6e2991425a2a261d40b8
+
+# Compute verdict of the feasibility runs, written here by hand from section
+# 6 of their logs (the laptop run itself read `gpu_required: null`).
+compute:
+  # Laptop CPU (Intel i5-1235U, 16 GB, no CUDA): one
+  # fit + predict on an outer-fold interval table (971/966 train rows, 272
+  # test rows) takes 413 s for TabPFN-3.5 (8.1 GB committed, 6.6 GB
+  # resident) and 604 s for RealTabPFN-2.5 at k = 2,000 (2.3 GB committed,
+  # 1.4 GB resident). Times vary ~10% between runs (earlier runs: 415-453 s
+  # and 635-686 s); the probabilities do not (same sha256 in every run).
+  # Upper bound for the arm: 63 h for the 400 fits + 419 h for the 2,500
+  # permutation-importance passes = 482 h, above the 72 h limit -> a GPU is
+  # needed for the arm as specified; the fits alone would fit on that CPU.
+  gpu_required: true
+  # Apple M5 (base chip, 24 GB; `model.device=mps`, fp16 autocast): the same
+  # fit + predict takes 46 s for
+  # TabPFN-3.5 (2.4 GB resident, 10.4 GB MPS driver memory) and 31 s for
+  # RealTabPFN-2.5 at k = 2,000 (0.8 GB resident, 1.1 GB MPS). Upper bound
+  # for the arm there: 4 h for the 400 fits + 31 h for the 2,500
+  # permutation-importance passes = 35 h, below the 72 h limit (that log
+  # reads `GPU needed: False` because it already runs on the GPU). So the
+  # M5 GPU is enough for the arm as specified; with `fit_with_cache`
+  # the importance would take ~8 h (about 4x cheaper, not measured). A
+  # second run reproduced every probability sha256 and was
+  # 2-8% faster (bound 33 h).
+  mps_sufficient: true
+  # One member that sees every column: on the laptop CPU RealTabPFN-2.5 359 s
+  # and 4.6 GB per member (x8 ~ 48 min per fit) and TabPFN-3.5 passed the 9 GB
+  # cap (after 2.2 min in the logged run, 20.5 min in an earlier one). Not
+  # viable on that CPU, hence `time_first` instead. On the M5 GPU one such member
+  # takes 17 s (2.5, 3.5 GB MPS) and 97 s (3.5, 11.5 GB MPS; tabpfn halved
+  # its row chunk after an MPS out-of-memory): it would run there, but
+  # `time_first` stays pinned for the checkpoints' design (formulation
+  # comment above); changing it needs an ADR.
+  full_width_viable: false

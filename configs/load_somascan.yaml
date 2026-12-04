@@ -1,0 +1,9 @@
+# Composition config for `scripts/02_load_somascan.py`. Stacks the global
+# base config (paths, seed, logging) with the same ADNI data config used by
+# the cohort and covariate scripts (file locations, cohort criteria, output
+# paths).
+
+defaults:
+  - base
+  - data: adni
+  - _self_

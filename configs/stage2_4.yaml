@@ -1,0 +1,34 @@
+# Composition config for `scripts/03_map_pathways.py`.
+# Stacks the global base config (paths, seed, logging) with the same ADNI
+# data config that anchors `aptamer_meta.parquet` and the pathway-mask output
+# locations.
+#
+# The protein → gene → pathway mask is a deterministic property of the
+# manifest plus the pinned KEGG/Reactome dumps (see `MANIFEST.json` in
+# `data/external/pathways/`). It is fit once over the full manifest because
+# there is no subject-level signal to leak — see `pathways.py` docstring.
+
+defaults:
+  - base
+  - data: adni
+  - _self_
+
+# Pathway mask parameters.
+#
+# `min_size` is the original default and pre-dates ADR-0015.
+#
+# `max_size` is the ADR-0015 upper-bound (200). When `null`, no upper-bound
+# is applied — that mode is used to gather the quantile evidence the ADR
+# requires before committing to a number. The script logs both branches
+# loudly so a `null` run is never confused with a final production run.
+pathway_mask:
+  min_size: 5
+  max_size: 200
+
+pathway_sources:
+  # Filenames live under `data/external/pathways/` (pinned in
+  # `MANIFEST.json` when downloaded).
+  kegg_gmt: ${paths.external}/pathways/kegg_118.0p_04-30__Apr_26.gmt
+  reactome_gmt: ${paths.external}/pathways/reactome_96.gmt
+  id_mapping_parquet: ${paths.external}/pathways/id_mapping.parquet
+  manifest_json: ${paths.external}/pathways/MANIFEST.json

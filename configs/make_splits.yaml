@@ -1,0 +1,8 @@
+# Composition config for `scripts/03b_make_splits.py`.
+# Stacks the global base config (paths, seed, logging, `splits:` block) with
+# the ADNI data config (cohort + covariates parquet paths under `outputs`).
+
+defaults:
+  - base
+  - data: adni
+  - _self_

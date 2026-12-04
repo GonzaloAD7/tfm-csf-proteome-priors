@@ -1,0 +1,84 @@
+# @package _global_
+# Composition config for `scripts/08c_secondary_metrics.py`.
+#
+# Preregistered secondary metrics, descriptive,
+# with no decision rule: Uno's C truncated at tau, the time-dependent AUC at
+# 730 and 1,095 days, the Brier score at those horizons and integrated, the
+# calibration at 1,095 days and the bridge AUC of 3-year conversion. It only
+# reads the prediction stores, fold tables and fit artifacts of the arms and
+# the cohort's labels; nothing is fitted. Needs Gate G0.
+#
+# Integrated Brier (ADR-0030): the Cox
+# arms store survival on the quarterly grid only and the interval arms at
+# their four boundaries plus 730 and 1,095 days, so the Cox arms get the
+# integrated Brier over the quarterly grid, the interval arms over their
+# boundaries, and every arm the Brier at 730 and 1,095 days (the common,
+# exact comparison).
+#
+# The config lives in the `experiment` folder, next to the contrasts, so
+# `base` and the data config are given with absolute paths.
+defaults:
+  - /base
+  - /data: adni
+  - _self_
+
+metrics:
+  # Repetitions of the nested CV (5 x 5, ADR-0024).
+  reps: [1, 2, 3, 4, 5]
+  # Uno's C truncation (preregistered).
+  uno_tau_days: ${nested_cv.uno_tau_days}
+  # Horizons of the time-dependent AUC and of the Brier score at one time.
+  horizons_days: [730, 1095]
+  # Calibration (deciles; slope and intercept) and bridge outcome horizons:
+  # both 3 years.
+  calibration_days: 1095
+  calibration_bins: 10
+  bridge_days: 1095
+  # Cangas Caiza (2026), CSF SomaScan, preprint, other patient selection:
+  # printed next to the bridge AUC as an orientation only.
+  bridge_reference_auc: 0.758
+  # Candidate horizons of the integrated Brier of the Cox arms: the stored
+  # quarterly grid. Only those admissible in every outer fold are used
+  # (inside [min, max) of the test times and below the largest train time).
+  grid_candidates_days: ${nested_cv.survival_times_days}
+  # Data fingerprints the stores must carry: the proteomic stores this one;
+  # the clinical stores, which hold no proteome, the fingerprint of the
+  # labels and covariates loaded now.
+  proteome_fingerprint: 6877acd5ecaf578a6d70faf063a1538b75f46f2ce28e71f1b5838abec3952d1f
+  expert: expert_tau1
+  # perm_s0001 ... perm_s{n_permutations}: the controls of H1.
+  n_permutations: 30
+  # coexp_v01 ... coexp_v{n_coexp_versions}: the data-derived arm (H2).
+  n_coexp_versions: 10
+  # One row per arm (and mask set). `family` says which survival grid the
+  # store holds: `cox` (quarterly) or `interval` (boundaries); `proteome`
+  # whether its store holds the proteome's fingerprint. `masks: permuted` and
+  # `masks: coexp` are means over masks of each fold's metric.
+  arms:
+    - {arm: clinical_light, masks: [none], family: cox, proteome: false}
+    - {arm: clinical_full, masks: [none], family: cox, proteome: false}
+    - {arm: clinical_csf, masks: [none], family: cox, proteome: false}
+    - {arm: coxnet, masks: [none], family: cox, proteome: true}
+    - {arm: pca_cox, masks: [none], family: cox, proteome: true}
+    - {arm: pc1_cox, masks: [expert_tau1], family: cox, proteome: true}
+    - {arm: pc1_cox, masks: permuted, family: cox, proteome: true}
+    - {arm: pae_cox, masks: [expert_tau1], family: cox, proteome: true}
+    - {arm: pae_cox, masks: permuted, family: cox, proteome: true}
+    - {arm: pae_cox, masks: coexp, family: cox, proteome: true}
+    - {arm: vae_cox, masks: [none], family: cox, proteome: true}
+    - {arm: logit_interval, masks: [none], family: interval, proteome: true}
+    - {arm: hgb_interval, masks: [none], family: interval, proteome: true}
+    - {arm: tabpfn_interval, masks: [none], family: interval, proteome: true}
+  # Recomputed Uno's C and risk-based AUCs must equal the runner's fold
+  # tables within this tolerance.
+  check_tol: 1.0e-10
+  outputs:
+    table: ${paths.tables}/secondary_metrics.csv
+    folds: ${paths.tables}/secondary_metrics_folds.csv
+    calibration: ${paths.tables}/secondary_metrics_calibration.csv
+    calibration_reps: ${paths.tables}/secondary_metrics_calibration_reps.csv
+    tex: ${paths.tables}/secondary_metrics.tex
+    tex_brier: ${paths.tables}/secondary_metrics_brier.tex
+    # One compact table at the calibration horizon.
+    tex_compact: ${paths.tables}/secondary_metrics_compact.tex
+    log: ${paths.logs}/secondary_metrics.txt

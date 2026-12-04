@@ -1,0 +1,155 @@
+# Composition config for `scripts/04_train_baselines.py` (reference models).
+# Stacks the global base config (paths, seed, splits, runner settings) with the
+# ADNI data config (cohort, covariates and outcome files, prediction store).
+#
+# `baseline.model: clinical` is the first clinical reference: a
+# ridge-penalized Cox model over the nine baseline clinical covariates on
+# repetition 1, with its own nested loop and a rank-pooled aggregate. It is
+# kept as it was. Cox + ridge (not LASSO): at nine covariates there is no
+# selection problem and we want a stable full-information reference.
+#
+# `baseline.model: clinical_light | clinical_full | clinical_csf`
+# runs one clinical arm through the shared runner (`tfm.training.nested_cv`)
+# over the repeated nested CV, scored with the within-fold C (ADR-0024). The
+# covariates of each arm are fixed in `tfm.models.baselines.CLINICAL_ARMS`
+# (as preregistered); the three share the alpha grid below.
+#
+# `baseline.model: coxnet` runs the Cox elastic net on the proteome
+# through the same runner (block `coxnet` below), `baseline.model: pca_cox`
+# PCA + Cox ridge (block `pca_cox`) and `baseline.model: pc1_cox` PC1 per
+# pathway + Cox ridge (block `pc1_cox`).
+#
+# Override the model from the CLI the Hydra-native way, e.g.
+#   python scripts/04_train_baselines.py baseline.model=clinical_full
+
+defaults:
+  - base
+  - data: adni
+  - _self_
+
+baseline:
+  # Which model to run: `clinical` (first reference), one of the clinical
+  # arms (`clinical_light`, `clinical_full`, `clinical_csf`), `coxnet`,
+  # `pca_cox` or `pc1_cox`.
+  model: clinical
+
+  # Ridge strengths searched in the inner 3-fold; the best mean inner-val
+  # C-index wins. `alpha` is the L2 penalty of
+  # `sksurv.linear_model.CoxPHSurvivalAnalysis`. The grid extends well past
+  # 100 because the inner-CV optimum sat at the boundary on the real cohort
+  # (best_alpha=100 in all folds, C-index still rising) — a boundary-pegged
+  # hyperparameter is not defensible, so the search now brackets the peak.
+  ridge_alphas:
+    [0.01, 0.03, 0.1, 0.3, 1.0, 3.0, 10.0, 30.0, 100.0, 300.0, 1000.0, 3000.0]
+
+  # Time-dependent AUC horizons (months), converted to days inside the model
+  # with the average-month factor 30.4375. 24 months matches the cohort's
+  # 730-day filter-B threshold (ADR-0007 / ADR-0009).
+  eval_times_months: [24, 36, 48]
+
+  bootstrap:
+    n_boot: 1000
+    # Bootstrap RNG seed for the aggregate C-index CI. Defaults to the global
+    # seed so the interval is reproducible across runs.
+    seed: ${seed}
+
+  # --- Clinical arms through the runner ---------------------------------------
+  # Repetitions of the nested CV to run (ADR-0024: all five).
+  reps: [1, 2, 3, 4, 5]
+  # `merge` replaces the folds of this call inside the arm's store and keeps
+  # the rest; `replace` discards the store first. A store written with other
+  # data, alpha grid or metric settings (e.g. another `nested_cv.uno_tau_days`)
+  # is refused by `merge`: rerun the three arms with `baseline.store_mode=replace`.
+  store_mode: merge
+  # Largest number of missing values accepted per covariate over the cohort
+  # (checked before fitting; other covariates are only counted in the log).
+  # Abeta42 has none after the clipping of ADR-0018: a missing
+  # value would mean that the ADR-0010 table was loaded by mistake.
+  max_missing:
+    abeta42: 0
+
+  # --- Cox elastic net on the proteome, arm `coxnet` --------------------------
+  # `sksurv.linear_model.CoxnetSurvivalAnalysis` on the 7,005 proteins of the
+  # fold pipeline (needs Gate G0). Preregistered grid: rho (`l1_ratio`) in
+  # {0.1, 0.5, 0.9, 1} x a path of 50 alpha computed on each outer train fold
+  # and reused in its
+  # inner folds; chosen by the mean inner C. `alpha_min_ratio: auto` is
+  # scikit-survival's default (0.01 when patients < proteins, as here);
+  # `max_iter` and `tol` are its defaults, written out so that a change of
+  # default between releases cannot change the arm silently.
+  coxnet:
+    l1_ratios: [0.1, 0.5, 0.9, 1.0]
+    n_alphas: 50
+    alpha_min_ratio: auto
+    max_iter: 100000
+    tol: 1.0e-7
+
+  # --- PCA + Cox ridge on the proteome, arm `pca_cox` -------------------------
+  # PCA of the 7,005 proteins of the fold pipeline fitted on each train fold
+  # (scikit-learn, svd_solver="full"; needs Gate G0); the scores of the first
+  # k components, standardized on train, enter a Cox ridge whose alpha grid is
+  # `ridge_alphas` above. Preregistered grid: k in {8, 16, 32, 64} x 12
+  # alpha, chosen by the mean inner C (ties: smaller k, then smaller alpha).
+  pca_cox:
+    n_components: [8, 16, 32, 64]
+
+  # --- PC1 per pathway + Cox ridge, arm `pc1_cox` -----------------------------
+  # On each train fold: the first principal component of every node of a mask
+  # (first right singular vector of the node's z-scored train block, loadings
+  # summing positive) and the first `n_dense` PCs of the dense block (the
+  # 1,700 proteins without a pathway); the 576 + 16 scores, standardized on
+  # train, enter the Cox ridge over `ridge_alphas` (the project's Newton
+  # solver), alpha chosen per mask by the mean inner C. Masks: the expert
+  # mask and the first `n_permutations_rep1` permuted masks in repetition 1
+  # (999: the
+  # randomization test of H1), the first `n_permutations` in repetitions 2-5
+  # (30: the corrected-t contrast). Mask files are sha256-checked against
+  # `manifest.csv`. `resume` keeps the finished masks of an interrupted run.
+  pc1_cox:
+    masks_dir: ${paths.processed}/masks
+    expert: expert_tau1
+    n_dense: 16
+    n_permutations_rep1: 999
+    n_permutations: 30
+    resume: true
+
+  # --- Preregistered sensitivities --------------------------------------------
+  # `variant: null` runs the main analysis. `variant: nopc1` is Δ_bio⊥
+  # (ADR-0025 item 7.3): the same arm on the proteome with the train-fold PC1
+  # removed by the fold pipeline (every inner
+  # fold refits it, not re-standardized), repetition 1 only, the expert mask
+  # and perm_s0001..perm_s0999 (the randomization test, R = 999), into the
+  # store `pc1_cox__nopc1` with its own log and H1 table; no inner
+  # predictions (they serve only nested stacking, on the main analysis). The
+  # overrides are merged into this config (lists replaced); every key must
+  # already exist. Only pc1_cox has variants in this script.
+  variant: null
+  variants:
+    nopc1:
+      description: "Delta_bio-perp: train-fold PC1 removed, repetition 1"
+      arms: [pc1_cox]
+      remove_pc1: true
+      overrides:
+        baseline:
+          reps: [1]
+        nested_cv:
+          store_inner_predictions: false
+
+  outputs:
+    clinical_table: ${paths.tables}/baseline_clinical.csv
+    clinical_log: ${paths.logs}/baseline_clinical.txt
+    # Clinical arms. `{arm}` is replaced by the arm name. The C_w table (and
+    # its LaTeX version) is rebuilt after every arm run from the
+    # stores of the clinical arms that exist.
+    arm_log: ${paths.logs}/baseline_{arm}.txt
+    cw_table: ${paths.tables}/baseline_clinical_cw.csv
+    cw_tex: ${paths.tables}/baseline_clinical_cw.tex
+    cw_log: ${paths.logs}/baseline_clinical_cw.txt
+    # pca_cox: the variance share of PC1 per outer fold is checked against
+    # the dominant-axis table (outcome-free; same fold matrices).
+    dominant_axis_table: ${paths.tables}/dominant_axis.csv
+    # pc1_cox: the H1 quantities, computed and stored for the primary
+    # contrasts to interpret: d-bar over the 25 folds (expert minus the mean of
+    # the 30 permutations, corrected t) and the randomization p of repetition 1
+    # (C_w of the expert mask against the 999 permutations).
+    pc1_cox_h1_table: ${paths.tables}/pc1_cox_h1.csv

@@ -1,0 +1,317 @@
+# Toy dataset and toy pipeline run.
+#
+# `scripts/make_toy_data.py` writes purely random data in the layout of the
+# real raw files (ADNIMERGE, the CSF SomaScan 7K matrix and its analyte
+# manifest) plus random pathway definitions, under `toy.root`. Nothing in them
+# comes from, or describes, any participant: they exist so that the pipeline
+# can be run without the ADNI data, which are only available on request.
+#
+# `scripts/run_toy_pipeline.py` then runs the pipeline scripts on them, with
+# every input and output path redirected under `toy.root` (see
+# `docs/toy_data.md`). Results on toy data mean nothing.
+#
+# Both scripts share this config; `toy.*` drives the generator and
+# `pipeline.*` the runner.
+
+defaults:
+  - base
+  - _self_
+
+# Hydra's own run directory (and config snapshot) stays inside the toy folder.
+hydra:
+  run:
+    dir: ${toy.root}/hydra/${hydra.job.name}
+
+toy:
+  # Everything the generator and the toy run write lives under this folder
+  # (git-ignored: the generator also drops a `.gitignore` with `*` in it).
+  root: ${paths.root}/data/toy
+  seed: 20260
+  # File names of the raw files, as the data config expects them.
+  files:
+    adnimerge: ADNIMERGE_27Apr2026.csv
+    somascan_matrix: CruchagaLab_CSF_SOMAscan7k_Protein_matrix_postQC_20230620.csv
+    somascan_manifest: ADNI_Cruchaga_lab_CSF_SOMAscan7k_analyte_information_20_06_2023.csv
+    kegg_gmt: kegg_118.0p_04-30__Apr_26.gmt
+    reactome_gmt: reactome_96.gmt
+
+  participants:
+    # Baseline MCI (EMCI/LMCI) with a baseline CSF sample. Converters and
+    # censored participants followed for at least `min_followup_days` form the
+    # main cohort: the split builder requires exactly 339 patients
+    # (ADR-0009), so `mci_converters + mci_censored` must stay 339 for the
+    # steps after the cohort.
+    mci_converters: 170
+    mci_censored: 169
+    # Censored with less than `min_followup_days` of follow-up, and with no
+    # post-baseline diagnosis: both are dropped by the follow-up filter
+    # (ADR-0007) but kept in the cohort without that filter (ADR-0019).
+    mci_short_followup: 50
+    mci_no_followup: 14
+    # Baseline MCI whose only CSF sample is from month 12 (extended decline
+    # cohort only), and baseline MCI without any CSF sample.
+    mci_late_sample: 14
+    mci_no_sample: 20
+    # Other baseline diagnoses with a CSF sample (excluded by the cohort).
+    cn: 40
+    ad: 30
+    # Share of MCI participants labelled LMCI rather than EMCI.
+    lmci_fraction: 0.55
+    # A few censored participants revert to a normal diagnosis.
+    n_reverters: 12
+    # APOE4 allele counts 0/1/2.
+    apoe4_probs: [0.5, 0.4, 0.1]
+
+  followup:
+    # Threshold of the follow-up filter for the censored (ADR-0007).
+    min_followup_days: 730
+    # Scheduled visits, in months from baseline. Rows at `interim_months`
+    # carry no diagnosis half of the time, as interim visits often do.
+    visit_months: [0, 6, 12, 18, 24, 36, 48, 60, 72, 84, 96, 108, 120]
+    interim_months: [18]
+    # Median time to conversion (days) and its log-scale spread; the latent
+    # risk factor shortens it.
+    median_conversion_days: 770
+    conversion_log_sd: 0.45
+    # Baseline dates are drawn between these dates, so that every planned
+    # visit falls before `data_end` (the last date of the toy snapshot).
+    first_baseline: "2005-09-07"
+    data_end: "2023-09-06"
+    # Study phase (COLPROT) of a visit, from its date: a phase holds the
+    # visits before its end date.
+    phases:
+      - {name: ADNI1, end: "2009-12-31"}
+      - {name: ADNIGO, end: "2011-06-30"}
+      - {name: ADNI2, end: "2016-08-31"}
+      - {name: ADNI3, end: "2023-09-06"}
+
+  csf:
+    # Elecsys-like Aβ42 values above this bound are reported as ">1700"
+    # (ADR-0018); tau and pTau181 are always numeric.
+    abeta42_upper_bound: 1700
+
+  proteome:
+    # The SomaScan loader requires exactly 7,005 human protein analytes
+    # (ADR-0004/0005); `n_excluded` more analytes (non-human or non-protein)
+    # are dropped by it.
+    n_aptamers: 7005
+    n_excluded: 3
+    # Distinct gene symbols; the remaining aptamers repeat a gene.
+    n_genes: 6300
+    # Aptamers with two genes ("A|B"), without any gene, and with a UniProt
+    # accession but no gene symbol (resolved through the id mapping).
+    n_multi_gene: 78
+    n_ungeneable: 15
+    n_symbol_from_uniprot: 40
+    n_plates: 24
+    # Share of matrix cells left empty (the upstream outlier recoding of the
+    # real delivery, ADR-0004); the log2 step requires 1.5%-2.5%.
+    nan_rate: 0.02
+    # Latent structure of the log2 values: a dominant axis shared by many
+    # proteins and tied to total tau, a risk factor that shortens the time to
+    # conversion, and one factor per co-expression module.
+    dominant_axis_share: 0.35
+    dominant_axis_loading: 0.55
+    n_risk_proteins: 80
+    risk_loading: 0.5
+    module_loading: 0.6
+    noise_sd: 0.7
+    plate_sd: 0.15
+    log2_mean_range: [8.5, 13.5]
+    log2_scale_range: [0.25, 0.7]
+
+  pathways:
+    # Co-expression modules of genes; every pathway is built around one module
+    # (most of its genes plus a few random ones), so pathways are coherent.
+    n_modules: 36
+    module_size_range: [50, 170]
+    # Modules whose factor carries part of the risk factor.
+    n_risk_modules: 3
+    pathways_per_module: [1, 3]
+    core_fraction_range: [0.5, 0.9]
+    random_extra_fraction: 0.1
+    # Extra pathways that exercise the size filter (ADR-0015) and the
+    # deduplication (ADR-0020): too small, too large, exact duplicates and
+    # pathways nested in another one.
+    n_too_small: 3
+    n_too_large: 2
+    n_duplicates: 3
+    n_nested: 4
+    # Share of the pathways written to the KEGG file (the rest to Reactome).
+    kegg_fraction: 0.55
+
+pipeline:
+  # Steps run by `scripts/run_toy_pipeline.py`, in order. Each step runs one
+  # pipeline script in its own process, with its inputs and outputs
+  # redirected under `toy.root`; `overrides` are added to the command line
+  # (`{root}` is replaced by the toy folder, `{cv_splits_sha256}` by the
+  # sha256 of the toy cv_splits.pkl). `quick: false` steps are skipped with
+  # `pipeline.quick=true`.
+  quick: false
+  # Run only these steps (null = all), and continue after a failed step.
+  only: null
+  keep_going: false
+  # Write the toy data first (skipped if `toy.root` already has them and
+  # `regenerate` is false).
+  generate: true
+  regenerate: false
+  # Delete the outputs of a previous toy run first (only when every step
+  # runs, i.e. `only` is null, and only in a folder with the generator's
+  # marker file; the toy inputs are kept).
+  clean: true
+  # Worker processes of the nested-CV runner (`nested_cv.n_jobs`).
+  n_jobs: 4
+  steps:
+    - name: cohort
+      script: 01_build_cohort.py
+      quick: true
+      overrides: []
+    - name: covariates
+      script: 01b_extract_covariates.py
+      quick: true
+      overrides: []
+    - name: somascan_load
+      script: 02_load_somascan.py
+      quick: true
+      overrides: []
+    - name: log2
+      script: 02b_log2_transform.py
+      quick: true
+      overrides: []
+    - name: batch_metadata
+      script: 02b_discover_batch_metadata.py
+      quick: true
+      overrides: []
+    - name: combat_demo
+      script: 02c_apply_combat.py
+      quick: false
+      overrides: []
+    - name: pathway_mask
+      script: 03_map_pathways.py
+      quick: true
+      overrides: []
+    - name: masks
+      script: 05_build_masks.py
+      quick: true
+      overrides:
+        - "masks.permutations=[{kind:perm,prefix:perm,min_stratum_size:200,n_masks:40},{kind:perm_strict,prefix:perm_strict,min_stratum_size:1,n_masks:3},{kind:perm_uniform,prefix:perm_uniform,min_stratum_size:null,n_masks:3}]"
+        - masks.curveball.n_masks=3
+        - masks.curveball.n_steps=3000
+        - masks.audit.n_masks_extra=3
+    - name: mask_figures
+      script: 04d_mask_figures.py
+      quick: false
+      overrides: []
+    - name: splits
+      script: 03b_make_splits.py
+      quick: true
+      overrides: []
+    - name: repeated_splits
+      script: 03e_make_repeated_splits.py
+      quick: true
+      # The pinned sha256 of the real split files cannot match toy splits.
+      # This script requires a pin for repetition 1 (it only verifies that
+      # file), so the runner pins the toy cv_splits.pkl written by `splits`;
+      # every other step gets null pins.
+      overrides:
+        - "splits.repeated.sha256=[{cv_splits_sha256},null,null,null,null]"
+    - name: outcomes
+      script: 04c_build_outcomes.py
+      quick: true
+      overrides: []
+    - name: cohort_figures
+      script: 10b_cohort_figures.py
+      quick: false
+      overrides: []
+    - name: dominant_axis
+      script: 04b_dominant_axis.py
+      quick: false
+      overrides:
+        - dominant_axis.max_folds=2
+        - dominant_axis.reference.n_masks=10
+        - dominant_axis.reference.n_coherence_masks=3
+    - name: clinical_baseline
+      script: 04_train_baselines.py
+      quick: true
+      overrides: [baseline.model=clinical]
+    - name: clinical_full
+      script: 04_train_baselines.py
+      quick: true
+      overrides: [baseline.model=clinical_full, "baseline.reps=[1]", nested_cv.n_jobs=1]
+    - name: clinical_light
+      script: 04_train_baselines.py
+      quick: false
+      overrides: [baseline.model=clinical_light, "baseline.reps=[1]", nested_cv.n_jobs=1]
+    - name: clinical_csf
+      script: 04_train_baselines.py
+      quick: false
+      overrides: [baseline.model=clinical_csf, "baseline.reps=[1]", nested_cv.n_jobs=1]
+    - name: coxnet
+      script: 04_train_baselines.py
+      quick: false
+      overrides:
+        - baseline.model=coxnet
+        - "baseline.reps=[1]"
+        - baseline.coxnet.n_alphas=20
+    - name: pca_cox
+      script: 04_train_baselines.py
+      quick: false
+      overrides: [baseline.model=pca_cox, "baseline.reps=[1]"]
+    - name: pc1_cox
+      script: 04_train_baselines.py
+      quick: false
+      overrides:
+        - baseline.model=pc1_cox
+        - "baseline.reps=[1]"
+        - baseline.pc1_cox.n_permutations_rep1=19
+        - baseline.pc1_cox.n_permutations=10
+    - name: logit_interval
+      script: 07a_interval_comparators.py
+      quick: false
+      overrides: [interval.model=logit_interval, "interval.reps=[1]"]
+    - name: hgb_interval
+      script: 07a_interval_comparators.py
+      quick: false
+      overrides:
+        - interval.model=hgb_interval
+        - "interval.reps=[1]"
+        - "interval.feature_options=[250,500]"
+        - interval.hgb.n_trials=3
+        - interval.hgb.n_startup_trials=2
+        - interval.hgb.max_iter=30
+    - name: coexpression
+      script: 05d_coexpression_masks.py
+      quick: false
+      # Co-expression masks of repetition 1 (outer and inner folds), two
+      # versions, primary variant only; read by the `pae_cox` step.
+      overrides:
+        - "coexpression.reps=[1]"
+        - coexpression.n_versions=2
+        - "coexpression.variants=[primary]"
+    - name: pae_cox
+      script: 06_train_representations.py
+      quick: false
+      overrides:
+        - representation.arm=pae_cox
+        - "representation.reps=[1]"
+        - "representation.seeds=[0,1]"
+        - representation.n_startup_trials=2
+        - representation.masks.n_permutations=3
+        - representation.masks.coexp_versions=2
+        - "representation.optuna_dir='{root}/outputs/optuna'"
+        - model.n_trials=3
+        - model.max_epochs=8
+        - model.early_stopping_patience=3
+    - name: vae_cox
+      script: 06_train_representations.py
+      quick: false
+      overrides:
+        - representation.arm=vae_cox
+        - "representation.reps=[1]"
+        - "representation.seeds=[0,1]"
+        - representation.n_startup_trials=2
+        - "representation.optuna_dir='{root}/outputs/optuna'"
+        - vae_model.n_trials=3
+        - vae_model.max_epochs=8
+        - vae_model.kl_warmup_epochs=2
+        - vae_model.early_stopping_patience=3

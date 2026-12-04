@@ -1,0 +1,51 @@
+# Composition config for `scripts/07_run_tabpfn.py`: the
+# pretrained arm `tabpfn_interval` (ADR-0023) over the repeated nested CV,
+# then its permutation importance in
+# repetition 1. Stacks the global base config, the ADNI data config and the
+# TabPFN model config (`configs/model/tabpfn.yaml`: the pinned weights and
+# ensemble settings, and the arm's five configurations).
+#
+#   python scripts/07_run_tabpfn.py model.device=mps     # on an Apple GPU
+#
+# Needs Gate G0. Heavy: it runs on an Apple M5 GPU (MPS),
+# one GPU job at a time, so with a single worker.
+
+defaults:
+  - base
+  - data: adni
+  - override model: tabpfn
+  - _self_
+
+tabpfn_run:
+  # Repetitions (ADR-0024: all five) and, for smoke or timing runs only, a
+  # subset of outer folds (null = all five).
+  reps: [1, 2, 3, 4, 5]
+  outer_folds: null
+  # `merge` keeps the folds already in the arm's store; `replace` discards the
+  # store first. `resume` continues an interrupted call from the runner's
+  # checkpoints.
+  store_mode: merge
+  resume: true
+  # Workers of the runner. On a GPU only 1: TabPFN-3.5 alone holds ~10 GB of
+  # the ~17.8 GB MPS limit, and the script refuses more.
+  n_jobs: 1
+  # Survival stored besides each outer fold's boundaries (td-AUC and
+  # calibration), as for the interval comparators.
+  survival_times_days: [730, 1095]
+  # Preregistered plan B trigger: run the first outer fold
+  # alone, project the whole arm from its wall time, and stop (writing the
+  # log) if the projection exceeds `max_projected_hours`. The rest then runs
+  # in `merge` mode.
+  first_fold_check: true
+  max_projected_hours: 72
+  # Permutation importance (repetitions and number of proteins in
+  # `model.permutation_importance`); `false` skips it.
+  importance: true
+
+  outputs:
+    arm_log: ${paths.logs}/tabpfn_interval.txt
+    importance_table: ${paths.tables}/tabpfn_importance.parquet
+    importance_log: ${paths.logs}/tabpfn_importance.txt
+    # One file per outer fold, keyed by the arm, the fold's choice and its
+    # stored risk: an interrupted importance run loses at most one fold.
+    importance_checkpoints: ${paths.interim}/tabpfn_importance

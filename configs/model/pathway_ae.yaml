@@ -1,0 +1,73 @@
+# Pathway autoencoder (ADR-0022).
+#
+# Read by `tfm.models.pathway_ae.PathwayAutoencoder.from_config` (architecture
+# and penalties), by the training loops (`tfm.training.representations`) and
+# by the Optuna search of the `pae_cox` arm. The expert, permuted and
+# co-expression variants share every value here: only the mask changes.
+
+name: pathway_ae
+
+# --- Architecture (ADR-0022 items 1, 2, 3 and 5). The sizes of the masked
+# layers come from the mask (K nodes), so they do not appear here.
+# `identity` is the primary model; `relu` is an exploratory sensitivity.
+activation: identity
+# W_e = softplus(V_e) * M, so W_e >= 0. Exploratory.
+non_negative_encoder: false
+# Every column of W_d * M has norm 1 by weight reparametrization. The only
+# value implemented (`tfm.models.pathway_ae.DECODER_NORMALIZATION`).
+decoder_normalization: unit_columns
+# Nodes of the dense block of the unassigned proteins (ADR-0020); it replaces
+# the single `unassigned` node of the previous plan. Tuned in {8, 16, 32}.
+d_u: 16
+
+# --- Loss (item 4): squared error averaged over patients and proteins
+# + l1_lambda * ||W_e * M||_1 + l2_lambda * ||W_e * M||_F^2 (sums over the
+# encoder's connections). l2_lambda takes the role of weight decay (item 13).
+l1_lambda: 1.0e-4
+l2_lambda: 1.0e-5
+
+# --- Optimization (item 8): Adam, early stopping on a share of the train fold
+# that depends on the fold and never on the seed.
+lr: 1.0e-3
+batch_size: 64
+max_epochs: 200
+early_stopping_patience: 20
+validation_fraction: 0.15
+
+# --- Training to convergence for the stability analysis: the whole
+# outer train fold, with the lr and batch size chosen for prediction, until the
+# relative change of the training objective over `window` epochs falls below
+# `tol`, at most `max_epochs` epochs
+# (`tfm.training.representations.ConvergenceSettings.from_config`).
+convergence:
+  tol: 1.0e-5
+  window: 50
+  max_epochs: 2000
+
+# The values of d_u, l1_lambda, l2_lambda, lr and batch_size above are only
+# the defaults of runs without a search (tests, smoke runs): every analysis
+# fit takes the values chosen by the search below.
+
+# --- Search (item 9): Optuna TPE,
+# `n_trials` per outer fold, selected by the inner-validation reconstruction
+# error, without looking at the outcome. The same budget for every mask kind.
+n_trials: 20
+search_space:
+  lr:
+    type: loguniform
+    low: 1.0e-4
+    high: 1.0e-2
+  l1_lambda:
+    type: loguniform
+    low: 1.0e-6
+    high: 1.0e-3
+  l2_lambda:
+    type: loguniform
+    low: 1.0e-8
+    high: 1.0e-3
+  batch_size:
+    type: categorical
+    choices: [32, 64]
+  d_u:
+    type: categorical
+    choices: [8, 16, 32]

@@ -1,0 +1,9 @@
+# Composition config for `scripts/02b_discover_batch_metadata.py`.
+# Stacks the global base config (paths, seed, logging) with the same ADNI data
+# config used by the earlier data scripts (file locations, cohort criteria,
+# output paths).
+
+defaults:
+  - base
+  - data: adni
+  - _self_

@@ -1,0 +1,47 @@
+# Composition config for `scripts/04d_mask_figures.py`.
+# Outcome-free: it reads the mask files (metadata only: KEGG,
+# Reactome and the aptamer manifest), the pathway mask before the
+# dedup, and the mask audit log to cross-check its numbers. No patient
+# value and no outcome is read.
+
+defaults:
+  - base
+  - data: adni
+  - _self_
+
+mask_figures:
+  masks_dir: ${paths.processed}/masks
+  # Pathway mask before the dedup: 2,146 pathways + the `unassigned` column.
+  pathway_mask_npz: ${data.outputs.pathway_mask_npz}
+  pathway_meta_parquet: ${data.outputs.pathway_meta_parquet}
+  # Mask audit (`scripts/05_build_masks.py`): its "frac kept" means and strata
+  # counts are the values the figure must reproduce.
+  masks_audit_log: ${paths.logs}/masks_audit.txt
+  expert: expert_tau1
+  # Exploratory dedup at tau = 0.8 (ADR-0020 item 5), shown in panel (a).
+  expert_variant: expert_tau08
+  # Control families as built by the mask script (configs/masks.yaml; ADR-0021):
+  # manifest kind -> minimum stratum size (null = one stratum; Curveball has
+  # no strata). Every mask of each kind listed in the manifest is used.
+  families:
+    perm: 200
+    perm_strict: 1
+    perm_uniform: null
+    curveball: null
+  # The control mask whose node pairs are drawn in panel (d).
+  pair_examples: [perm_s0001, curveball_s0001]
+  jaccard_threshold: 0.2
+  # Expected values, checked against the files (a mismatch is
+  # reported in the log, never edited here).
+  expected:
+    K: 576
+    n_covered: 5305
+    nnz: 35434
+    n_unassigned: 1700
+    n_strata_perm: 11
+    n_pathways_before_dedup: 2146
+  figure: ${paths.figures}/stage3_masks_v1.pdf
+  table: ${paths.tables}/mask_summary.csv
+  log: ${paths.logs}/mask_figures.txt
+  # Optional directory for PNG previews (not part of the outputs).
+  preview_png_dir: null

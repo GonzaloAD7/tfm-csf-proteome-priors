@@ -1,0 +1,2 @@
+arm,expert_mask,n_folds,n_contrast_masks,n_train_mean,n_test_mean,d_bar,se,df,ci90_low,ci90_high,ci95_low,ci95_high,p_two_sided,randomization_rep,n_randomization_masks,cw_expert,cw_controls_mean,cw_controls_q025,cw_controls_q975,n_controls_ge_expert,p_randomization
+pc1_cox,expert_tau1,25,30,271.2,67.8,-0.0036010767665149057,0.015047438590479918,24,-0.02934546979950458,0.02214331626647477,-0.03465746362959243,0.02745531009656262,0.8128933277907352,1,999,0.7289140393424953,0.7170741207389012,0.6932093775262732,0.7398679601185664,159,0.16

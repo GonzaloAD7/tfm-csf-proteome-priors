@@ -1,0 +1,130 @@
+# ADNI data config, first consumed by `scripts/01_build_cohort.py`.
+# Composes on top of `configs/base.yaml` via `defaults: - data: adni` overrides
+# from a script's own config or via Hydra CLI.
+
+name: adni
+
+files:
+  adnimerge: ${paths.adni_data_dir}/ADNIMERGE_27Apr2026.csv
+  somascan_matrix: ${paths.adni_data_dir}/CruchagaLab_CSF_SOMAscan7k_Protein_matrix_postQC_20230620.csv
+  somascan_manifest: ${paths.adni_data_dir}/ADNI_Cruchaga_lab_CSF_SOMAscan7k_analyte_information_20_06_2023.csv
+
+cohort:
+  # ADR-0003: CSF SomaScan as primary input. ADR-0007: filter B for follow-up.
+  baseline_dx_allowed: [EMCI, LMCI]
+  # Censored-only follow-up threshold (ADR-0007). Converters are kept regardless.
+  min_censored_followup_days: 730
+  # Visit code marking the baseline visit. ADNIMERGE 27Apr2026 exposes this
+  # column as VISCODE; the Cruchaga CSF SomaScan matrix exposes it as VISCODE2.
+  # The value alphabet is identical (`bl` for baseline).
+  baseline_visit_code: bl
+  adnimerge_visit_col: VISCODE
+  somascan_visit_col: VISCODE2
+
+covariates:
+  # Documentary list of canonical covariate names produced by
+  # `scripts/01b_extract_covariates.py`. The canonical-name -> ADNIMERGE
+  # column mapping is fixed in `src/tfm/data/adni.py` and validated up front
+  # by `extract_covariates_from_tables`. Adding or removing entries here does
+  # not change extraction; the constant in code is authoritative.
+  # CSF biomarkers come from the Roche Elecsys immunoassay via UPENN
+  # (ADR-0003), not the SomaScan aptamers.
+  variables:
+    - age
+    - sex
+    - education
+    - apoe4
+    - mmse
+    - cdrsb
+    - adas13
+    - faq
+    - ravlt_immediate
+    - abeta42
+    - ttau
+    - ptau181
+  # ADR-0018: Aβ42 values reported as ">1700" become the bound
+  # (1700.0) instead of NaN; "nan" restores ADR-0010. Applied to Aβ42 only:
+  # total tau and pTau181 keep ADR-0010, and "<X" strings stay NaN in both
+  # modes. The table also carries the boolean `abeta42_saturated_high`.
+  abeta42_upper_saturation: clip
+
+outputs:
+  cohort_parquet: ${paths.interim}/cohort.parquet
+  stats_log: ${paths.logs}/cohort_stats.txt
+  dropped_followup_figure: ${paths.figures}/stage1_dropped_followup.pdf
+  covariates_parquet: ${paths.interim}/covariates_baseline.parquet
+  # The same table parsed with ADR-0010 (Aβ42 ">1700" -> NaN), for
+  # the exploratory ADR-0010 sensitivity. Same 14 columns; only abeta42 differs.
+  covariates_adr0010_parquet: ${paths.interim}/covariates_baseline_adr0010.parquet
+  missingness_table: ${paths.tables}/missingness.csv
+  covariates_log: ${paths.logs}/covariates_extraction.txt
+  # SomaScan loading (ADR-0004 / ADR-0005). Raw RFU matrix and
+  # the manifest restricted to retained (Human, Protein) analytes.
+  somascan_raw_parquet: ${paths.interim}/somascan_raw.parquet
+  aptamer_meta_parquet: ${paths.interim}/aptamer_meta.parquet
+  somascan_qc_log: ${paths.logs}/somascan_qc.txt
+  # log2 transform (ADR-0004: no CV filter, no outlier pass).
+  # Point-wise transform of `somascan_raw_parquet`; same shape and NaN mask.
+  somascan_log2_parquet: ${paths.interim}/somascan_log2.parquet
+  somascan_log2_medians_figure: ${paths.figures}/stage2_log2_medians.pdf
+  somascan_log2_log: ${paths.logs}/somascan_log2.txt
+  # Batch metadata discovery (prerequisite for ComBat).
+  # Sample-level plate / batch metadata pulled from the leading non-aptamer
+  # columns of `somascan_matrix`, restricted to the cohort's baseline samples.
+  batch_metadata_parquet: ${paths.interim}/batch_metadata.parquet
+  plate_distribution_log: ${paths.logs}/plate_distribution.txt
+  plate_distribution_figure: ${paths.figures}/stage2_plate_distribution.pdf
+  # Reference-based parametric ComBat (ADR-0013 + ADR-0014).
+  # Diagnostic artifacts only — the function is invoked per outer fold by
+  # the nested CV machinery; no project-level adjusted matrix is
+  # persisted here. The 80/20 demo split is for verification only.
+  # PCA figure: Spanish labels, text width, `_v1` naming.
+  combat_pca_figure: ${paths.figures}/stage2_combat_pca_v1.pdf
+  combat_variance_log: ${paths.logs}/combat_variance_decomposition.txt
+  combat_novel_batches_log: ${paths.logs}/combat_novel_batches.txt
+  combat_audit_log: ${paths.logs}/combat_audit.txt
+  # Protein → gene → pathway mask (ADR-0005, ADR-0008, ADR-0015).
+  # Mask is fold-agnostic — see `src/tfm/data/pathways.py` module docstring
+  # for why metadata-only mapping is not a leakage surface.
+  pathway_mask_npz: ${paths.processed}/pathway_mask.npz
+  pathway_meta_parquet: ${paths.processed}/pathway_meta.parquet
+  pathway_coverage_log: ${paths.logs}/pathway_coverage.txt
+  # Subject-level nested CV splits (ADR-0006, ADR-0009).
+  # Emits only RID lists — the function is structurally incapable of leaking
+  # train statistics into test, which is the whole point of pinning this
+  # gatekeeper before any model touches the data.
+  cv_splits_pkl: ${paths.processed}/cv_splits.pkl
+  cv_splits_composition_log: ${paths.logs}/cv_splits_composition.txt
+  # Repeated nested CV 5 × 5 (ADR-0024). Repetition 1 is
+  # `cv_splits_pkl` above; repetition r ≥ 2 is this template with {rep} = r.
+  # Seeds and pinned sha256 live in `configs/base.yaml` (`splits.repeated`).
+  cv_splits_rep_pkl: ${paths.processed}/cv_splits_rep{rep}.pkl
+  repeated_splits_log: ${paths.logs}/repeated_splits.txt
+  # Shared per-fold pipeline. Optional disk cache of the float32
+  # fold matrices, `rep{r}/outer{k}[/inner{j}]/` under this root; each entry
+  # is keyed by the sha256 of its RID lists and of the two input files, so it
+  # invalidates itself (`tfm.data.fold_pipeline.preprocess_fold_cached`).
+  fold_cache_dir: ${paths.interim}/folds
+  # Co-expression masks (ADR-0021 § 4). One boolean `.npz` per fold,
+  # variant and version (`rep{r}_outer{k}[_inner{j}]_v{vv}.npz`, `_resid_v{vv}`,
+  # `_hclust`) plus `manifest.csv` with the sha256 of every file and the key
+  # of the train matrix that built it (`tfm.data.coexpression`). Written only
+  # by `scripts/05d_coexpression_masks.py`; copy it, never rebuild it, on
+  # another machine (like the fold cache).
+  coexp_dir: ${paths.interim}/coexp
+  # Outcomes (`scripts/04c_build_outcomes.py`). Converters'
+  # censoring time C_i under each rule (one row per cohort RID; censored
+  # patients C_i = T_i), and decline slopes in long format (RID × measure ×
+  # window) for the 417 MCI with CSF SomaScan; the primary OE4 outcome is
+  # `tfm.data.outcomes.select_slopes` (CDR-SB, 4 years, main cohort, 336).
+  converter_followup_parquet: ${paths.interim}/converter_followup.parquet
+  decline_slopes_parquet: ${paths.interim}/decline_slopes.parquet
+  # Prediction store of `tfm.training.nested_cv.run_nested_cv`.
+  # `predictions_dir` holds patient-level predictions (never versioned):
+  # `<arm>.parquet`, `<arm>.meta.json`, `inner/<arm>.parquet` (inner-validation
+  # predictions) and `artifacts/<arm>__<key>.parquet`. `fold_tables_dir` holds
+  # one CSV of per-fold aggregates per arm. `nested_cv_checkpoint_dir` keeps
+  # the finished masks of an interrupted run until its store is written.
+  predictions_dir: ${paths.processed}/predictions
+  fold_tables_dir: ${paths.tables}/folds
+  nested_cv_checkpoint_dir: ${paths.interim}/nested_cv_checkpoints

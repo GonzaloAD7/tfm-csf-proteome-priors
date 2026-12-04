@@ -1,0 +1,78 @@
+# Composition config for `scripts/04b_dominant_axis.py`.
+# Stacks the global base config (seed, `splits:` with the pinned repeated
+# splits) with the ADNI data config (log2 proteome, plates,
+# covariates, split files).
+#
+# Dominant-axis diagnostic: on each of the 25 outer training folds,
+# preprocessed by the fold pipeline (ComBat → train median → train z-score),
+# the variance of PC1–PC5, |corr(PC1, log tau)|, |corr(PC1, log pTau181)| and
+# the quartiles of
+# the node–PC1 |corr| and of node coherence for the expert mask and 5
+# permutations. Outcome-free (pre-G0): the covariates table is read with the
+# columns RID, ttau and ptau181 only; no cohort, event or time file is opened.
+
+defaults:
+  - base
+  - data: adni
+  - _self_
+
+dominant_axis:
+  # Mask files and their manifest (sha256 checked before use).
+  masks_dir: ${paths.processed}/masks
+  expert_mask: expert_tau1
+  # The diagnostic's "5 permuted masks": the first 5 of the 999 within-strata
+  # permutations (ADR-0021; seeds 1 to 5).
+  control_masks: [perm_s0001, perm_s0002, perm_s0003, perm_s0004, perm_s0005]
+  # Label of the row that pools the nodes of every control mask (5 × 576).
+  pooled_label: perm_pooled
+  # Variance shares reported (PC1 … PC5).
+  n_components: 5
+  # CSF Elecsys columns of `covariates_baseline.parquet` correlated with PC1
+  # (natural log; Pearson). tau and pTau181 have no saturated value.
+  biomarkers: [ttau, ptau181]
+  # |corr| threshold for the share of nodes strongly tied to PC1 (reference
+  # values: 27% expert vs 35% permuted above 0.7).
+  node_corr_threshold: 0.7
+  # Fold whose node-level distributions are drawn in the figure.
+  figure_fold: {rep: 1, outer: 0}
+  # Reference distribution on one fold: node–PC1 |corr| of every permuted
+  # mask perm_s0001 … perm_s<n_masks>, to show how much the 5-mask quartiles
+  # depend on which 5 masks are drawn. `group_size` = masks pooled per draw
+  # (disjoint consecutive groups). Node–PC1 for every mask (~70 s for 999);
+  # coherence, slower (~1 s per mask), for the first `n_coherence_masks`.
+  # n_masks: 0 turns the reference off.
+  reference:
+    rep: 1
+    outer: 0
+    prefix: perm
+    n_masks: 999
+    n_coherence_masks: 99
+    group_size: 5
+  # Reference values of an exploratory diagnostic made before this pipeline
+  # (train of repetition 1, outer fold 0), reported next to the values found
+  # here. Variance shares are compared at 0.1 percentage points, the rest at
+  # 2 decimals (the precision of the reference values).
+  design:
+    rep: 1
+    outer: 0
+    var_pc: [0.186, 0.071, 0.049, 0.039, 0.033]
+    abs_r_log_ttau: 0.62
+    abs_r_log_ptau181: 0.58
+    expert:
+      node_pc1: [0.31, 0.53, 0.71]
+      node_pc1_frac_gt: 0.27
+      coherence: [0.19, 0.22, 0.25]
+    permuted:
+      node_pc1: [0.44, 0.62, 0.74]
+      node_pc1_frac_gt: 0.35
+      coherence: [0.19, 0.21, 0.23]
+  # Worker processes (one fold per task) and BLAS threads per worker. A fold
+  # takes ~16–20 s of preprocessing plus ~10 s of diagnostic.
+  n_workers: 4
+  blas_threads_per_worker: 1
+  # Smoke runs only: run just the first N outer folds (null = all 25).
+  max_folds: null
+  table: ${paths.tables}/dominant_axis.csv
+  reference_table: ${paths.tables}/dominant_axis_perm_reference.csv
+  log: ${paths.logs}/dominant_axis.txt
+  figure: ${paths.figures}/stage3_dominant_axis_v1.pdf

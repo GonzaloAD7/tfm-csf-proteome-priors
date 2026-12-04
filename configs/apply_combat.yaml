@@ -1,0 +1,23 @@
+# Composition config for `scripts/02c_apply_combat.py`.
+# Stacks the global base config (paths, seed, logging) with the same ADNI data
+# config used by the earlier data scripts (file locations, cohort criteria,
+# output paths).
+#
+# Per ADR-0014 the ComBat function is invoked per outer fold by the nested CV
+# loop; the script here produces a single diagnostic 80/20 demo split for
+# verification on real data. The split is regenerated at script-run time, not
+# persisted as a project artifact.
+
+defaults:
+  - base
+  - data: adni
+  - _self_
+
+# ComBat diagnostic-split parameters. The 4-cell stratification axis is
+# `event × APOE4_carrier` per ADR-0006. Test size = 20%, anchored on
+# `random_state = ${seed}` from `base.yaml`.
+combat_demo_split:
+  test_size: 0.20
+  # Maximum number of plates to color individually in the PCA legend
+  # (the rest are aggregated into a gray "other" bucket).
+  pca_legend_top_plates: 10

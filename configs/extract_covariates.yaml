@@ -1,0 +1,9 @@
+# Composition config for `scripts/01b_extract_covariates.py`. Stacks the
+# global base config (paths, seed, logging) with the same ADNI data config
+# used by the cohort builder (cohort criteria, file locations, covariates
+# schema).
+
+defaults:
+  - base
+  - data: adni
+  - _self_

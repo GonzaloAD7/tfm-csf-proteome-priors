@@ -1,0 +1,102 @@
+# Composition config for `scripts/05_build_masks.py`.
+# Stacks the global base config (paths, seed, logging) with the ADNI data config
+# (aptamer manifest, SomaScan log2 matrix and pathway mask locations).
+#
+# Builds the deduplicated expert mask (ADR-0020) and the metadata-only control
+# masks (ADR-0021): row permutations within degree strata and Curveball. No
+# patient data enters: the masks are a property of KEGG/Reactome and the
+# aptamer manifest, so they are generated once, outside the folds. The
+# co-expression control uses patient data and is built per fold
+# (`scripts/05d_coexpression_masks.py`).
+#
+# Mask files are named `<prefix>_s<seed:04d>.npz`; each control mask uses
+# `np.random.default_rng(seed)` with seeds `seed_start .. seed_start + n - 1`.
+
+defaults:
+  - base
+  - data: adni
+  - _self_
+
+masks:
+  output_dir: ${paths.processed}/masks
+  audit_log: ${paths.logs}/masks_audit.txt
+
+  # Expert masks (ADR-0020). The primary mask keeps the pathway mask's column
+  # order of the surviving pathways; the variants are exploratory.
+  expert:
+    primary:
+      name: expert_tau1
+      tau: 1.0
+      order: largest_first
+    variants:
+      - name: expert_tau08
+        tau: 0.8
+        order: largest_first
+      - name: expert_reverse
+        tau: 1.0
+        order: smallest_first
+    # Thresholds tabulated in the audit only (ADR-0020 § Decision 3).
+    audit_taus: [1.0, 0.9, 0.8]
+
+  # Row permutations within degree strata (ADR-0021 § 1, 2 and 5).
+  # `min_stratum_size: null` is one stratum (uniform); `1` is exact degree.
+  seed_start: 1
+  permutations:
+    - kind: perm
+      prefix: perm
+      min_stratum_size: 200
+      n_masks: 999
+    - kind: perm_strict
+      prefix: perm_strict
+      min_stratum_size: 1
+      n_masks: 30
+    - kind: perm_uniform
+      prefix: perm_uniform
+      min_stratum_size: null
+      n_masks: 30
+
+  # Curveball (ADR-0021 § 3): failed steps count as steps (Carstens 2015).
+  curveball:
+    kind: curveball
+    prefix: curveball
+    n_masks: 30
+    n_steps: 30000
+    log_every: 1000
+
+  audit:
+    jaccard_threshold: 0.2
+    # Rejected stratum sizes of the ADR-0021 table, re-measured in the audit
+    # only (no files written).
+    extra_min_stratum_sizes: [10, 50]
+    n_masks_extra: 30
+
+  # Expected values (ADR-0020, ADR-0021). These numbers come from the
+  # exploratory scripts that preceded the pipeline: a mismatch is a bug to
+  # explain, never a value to edit here. Exact counts must match; the
+  # approximate values are compared with the tolerances below.
+  expected:
+    n_proteins: 7005
+    n_unassigned: 1700
+    dedup:
+      "1.0": {K: 576, K_KEGG: 332, K_Reactome: 244, covered_kept: 5305,
+              nnz: 35434, median_size: 50}
+      "0.9": {K: 559, covered_kept: 5304}
+      "0.8": {K: 502, covered_kept: 5287}
+    n_strata:
+      perm: 11
+      perm_strict: 85
+      perm_uniform: 1
+    frac_kept:
+      perm: 0.075
+      perm_strict: 0.24
+      perm_uniform: 0.018
+      curveball: 0.072
+    mean_abs_degree_change:
+      perm: 1.75
+      perm_strict: 0.0
+      perm_uniform: 7.97
+    expert_jaccard_pairs: 1692
+    curveball_pairs_surviving: 0
+    tolerance:
+      frac_kept: 0.005
+      mean_abs_degree_change: 0.05

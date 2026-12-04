@@ -1,0 +1,53 @@
+# Composition config for `scripts/09_stability.py`.
+#
+# Stability and identifiability of the pathway autoencoder's nodes (H4,
+# preregistered): repetition 1, the 5 outer folds; the expert mask, perm_s0001 ...
+# perm_s0099 and the 10 co-expression versions; 10 seeds each, trained to
+# convergence on the whole outer train fold with the hyperparameters that the
+# `pae_cox` arm chose for prediction (5,500 fits). Needs Gate G0 and the
+# `pae_cox` store. Heavy: it runs on an Apple M5 CPU (ADR-0029), 8 workers
+# of one thread each, parallel over (mask, outer fold) units.
+
+# `model` is the pathway autoencoder's config (base.yaml's default): its
+# `convergence` block is the stopping rule.
+defaults:
+  - base
+  - data: adni
+  - _self_
+
+stability:
+  # Repetition of the nested CV (preregistered: repetition 1 only).
+  rep: 1
+  # Restrict to these outer folds (smoke runs only; null = all five).
+  outer_folds: null
+  # Model seeds of every mask (preregistered: S = 10).
+  seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+  # perm_s0001 ... perm_sNNNN (99: Holm's first threshold is 0.05/3).
+  n_permutations: 99
+  # coexp_v01 ... coexp_vNN, built on each outer train fold.
+  coexp_versions: 10
+  # The store whose fold table holds the chosen hyperparameters and alpha.
+  source_arm: pae_cox
+  # Size of the "most important" sets (Nogueira's Phi).
+  top_k: 20
+  # Worker processes over (mask, outer fold) units; one torch/BLAS thread each
+  # (nested_cv.threads_per_worker).
+  n_jobs: 8
+  # Reuse the finished units of an interrupted run (checkpoints below).
+  resume: true
+  checkpoint_dir: ${paths.interim}/stability
+  masks:
+    masks_dir: ${paths.processed}/masks
+    expert: expert_tau1
+    coexp_dir: ${data.outputs.coexp_dir}
+    # Never rebuild a co-expression module on another machine: read the cache.
+    coexp_on_miss: raise
+  # Optional overrides of the convergence rule (smoke runs only; null = the
+  # model config's `convergence` block).
+  max_epochs: null
+  outputs:
+    nodes_table: ${paths.tables}/stability_nodes.parquet
+    masks_table: ${paths.tables}/stability_masks.csv
+    top_table: ${paths.tables}/stability_top20.csv
+    fits_table: ${paths.tables}/stability_fits.csv
+    log: ${paths.logs}/stability.txt

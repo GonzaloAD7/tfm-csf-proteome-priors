@@ -1,0 +1,5 @@
+# Result tables: the reproducibility record (scripts/11_reproducibility_record.py,
+# docs/reproducibility.md) and the prediction stores' metadata pin their sha256,
+# so git must store and check them out byte for byte, with no line-ending
+# conversion on any machine.
+reports/tables/** -text

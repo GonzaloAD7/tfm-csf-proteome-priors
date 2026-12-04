@@ -1,0 +1,102 @@
+# Composition config for `scripts/03f_tabpfn_feasibility.py`.
+# Stacks the global base config (paths, seed, logging) with the TabPFN model
+# config `configs/model/tabpfn.yaml`, which holds the values this script pins
+# (ADR-0023 item 12). Pre-G0: synthetic data only, never ADNI rows.
+#
+# Every benchmark runs in a fresh process (so its peak memory is its own),
+# inside a guard that refuses any non-loopback connection.
+
+defaults:
+  - base
+  - override model: tabpfn
+  - _self_
+
+feasibility:
+  log: ${paths.logs}/tabpfn_feasibility.txt
+
+  # Synthetic table shaped like the interval table on one outer
+  # fold: ~271 train patients, rows for each boundary t_k < C_i (about 960
+  # rows), 68 test patients predicted at the 4 boundaries (272 rows).
+  synthetic:
+    n_train_patients: 271
+    n_test_patients: 68
+    boundaries_years: [1.2, 2.0, 2.8, 4.0]
+    censor_low_years: 2.0
+    censor_high_years: 8.0
+    data_seed: 0
+
+  # Widths: TabPFN-3.5 on the 7,005 proteins + t_k; RealTabPFN-2.5 on the
+  # largest preselection k = 2,000 + t_k. The coverage table also checks the
+  # other k of ADR-0023 (fit only, no forward pass).
+  n_features_v3_5: 7005
+  n_features_v2_5: 2000
+  k_grid_v2_5: [250, 500, 1000, 2000]
+
+  # Wall-clock limit of one benchmark process; past it the process is killed
+  # and the log records that the configuration did not finish.
+  timeout_minutes: 60
+  # Memory limit of one benchmark process, checked every 2 s; past it the
+  # process is killed and the log records it. The default suits a 16 GB laptop
+  # with other applications open: TabPFN-3.5 with batched members reached
+  # ~18 GB committed and paged heavily (first attempt). On macOS the check
+  # reads the resident size (`ps`), a lower bound with MPS; set it to about
+  # 60% of a Mac's RAM, e.g. `feasibility.memory_cap_gb=14` with 24 GB.
+  memory_cap_gb: 9
+  # null keeps torch's default (one thread per physical core).
+  n_threads: null
+
+  # Benchmarks (fit + predict on CPU), each in a fresh process. `n_runs: 2`
+  # repeats the fit with the same seed for the determinism check. The
+  # checkpoints' own subsampling is not timed (one member is one forward pass
+  # of the same width either way); its member coverage is in section 4 of
+  # the log. `max_features_per_estimator` above the table width makes the
+  # member see every column; it is timed with a single estimator, since one
+  # member is the unit of cost and of peak memory.
+  benchmarks:
+    - label: v3_5_pinned
+      model: tabpfn_v3_5
+      n_features: ${feasibility.n_features_v3_5}
+      n_estimators: ${model.models.tabpfn_v3_5.n_estimators}
+      feature_subsampling: ${model.models.tabpfn_v3_5.feature_subsampling}
+      max_features_per_estimator: null
+      n_runs: 2
+    - label: v2_5_k2000_pinned
+      model: realtabpfn_v2_5
+      n_features: ${feasibility.n_features_v2_5}
+      n_estimators: ${model.models.realtabpfn_v2_5.n_estimators}
+      feature_subsampling: ${model.models.realtabpfn_v2_5.feature_subsampling}
+      max_features_per_estimator: null
+      n_runs: 2
+    - label: v2_5_k2000_full_width_1member
+      model: realtabpfn_v2_5
+      n_features: ${feasibility.n_features_v2_5}
+      n_estimators: 1
+      feature_subsampling: checkpoint
+      max_features_per_estimator: 3072
+      n_runs: 1
+    - label: v3_5_full_width_1member
+      model: tabpfn_v3_5
+      n_features: ${feasibility.n_features_v3_5}
+      n_estimators: 1
+      feature_subsampling: checkpoint
+      max_features_per_estimator: 8192
+      n_runs: 1
+
+  # Compute verdict for the TabPFN arm. Planned fits: 5 configurations x 75
+  # inner folds + 25 final fits of the chosen one = 400; one TabPFN-3.5 and
+  # four RealTabPFN-2.5 (k = 250 ... 2,000), each costed at the measured
+  # outer-fold size (an
+  # upper bound for the smaller inner fits and for k < 2,000); the final
+  # fits at the slower of the two.
+  # Permutation importance: 500 proteins x 5 outer folds of
+  # repetition 1, one forward pass each. A GPU is needed when the TabPFN
+  # estimate exceeds `max_cpu_hours`, the share of the project's CPU budget
+  # ("a few hundred CPU hours") that TabPFN may take on one
+  # machine: three days of continuous computation.
+  budget:
+    inner_fits_per_config: 75
+    final_fits: 25
+    n_configs_v3_5: 1
+    n_configs_v2_5: 4
+    importance_forward_passes: 2500
+    max_cpu_hours: 72

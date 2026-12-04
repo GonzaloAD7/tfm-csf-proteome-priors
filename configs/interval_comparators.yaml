@@ -1,0 +1,74 @@
+# Composition config for `scripts/07a_interval_comparators.py`:
+# the comparators of TabPFN on the interval table (ADR-0023 items 6 and 8).
+# Stacks the global base config (paths, seed,
+# splits, runner settings) with the ADNI data config (cohort, C_i, proteome,
+# prediction store).
+#
+#   python scripts/07a_interval_comparators.py interval.model=logit_interval
+#   python scripts/07a_interval_comparators.py interval.model=hgb_interval
+#
+# Both arms use the proteome, so they need Gate G0. The
+# arms are `tfm.models.interval_arms.LogitIntervalArm` and `HgbIntervalArm`;
+# the defaults below are the preregistered search spaces, written out so that
+# a change of a library default cannot change an arm silently.
+
+defaults:
+  - base
+  - data: adni
+  - _self_
+
+interval:
+  # `logit_interval` (the H3 comparator) or `hgb_interval` (secondary).
+  model: logit_interval
+  # Repetitions of the nested CV (ADR-0024: all five) and, for smoke or
+  # timing runs only, a subset of outer folds (null = all five).
+  reps: [1, 2, 3, 4, 5]
+  outer_folds: null
+  # `merge` replaces the folds of this call inside the arm's store and keeps
+  # the rest; `replace` discards the store first. A store written with other
+  # settings (or on another machine's library versions) is refused by `merge`.
+  store_mode: merge
+  # Survival is stored at the boundaries of each outer train fold (the
+  # runner's `survival_times_fn`, tfm.models.tabpfn_survival.boundary_horizons)
+  # and at these horizons (td-AUC and calibration);
+  # not at the quarterly `nested_cv.survival_times_days`, which would all be
+  # interpolations.
+  survival_times_days: [730, 1095]
+  # Feature options shared by the three interval arms: every protein of the
+  # fold pipeline, or the k proteins with the largest univariate Cox |Wald z|
+  # on the train fold (ADR-0023 item 3). Grid order: ties of the mean inner C
+  # go to the earlier option.
+  feature_options: [all, 250, 500, 1000, 2000]
+
+  # --- logit_interval: logit p(x, t_k) = alpha_k + x'beta, L2 on beta only ---
+  # 12 inverse penalties C log-spaced from 1e-4 to 1e2 (scikit-learn's
+  # convention: C * sum(loss) + |beta|^2 / 2), fitted in increasing order with
+  # warm starts by scipy's L-BFGS-B; `tol` is its tolerance on the projected
+  # gradient of the objective divided by the rows (as scikit-learn's lbfgs),
+  # `max_iter` its iteration cap per C.
+  logit:
+    log10_c_min: -4
+    log10_c_max: 2
+    n_c: 12
+    max_iter: 10000
+    tol: 1.0e-6
+
+  # --- hgb_interval: HistGradientBoostingClassifier, t_k monotone ---------
+  # Optuna TPE, 20 trials per outer fold (the same budget as every arm),
+  # seeded from the runner's fold generator; the feature option is a
+  # categorical of the search. `max_iter`, `max_bins` and `min_samples_leaf`
+  # are scikit-learn's defaults; early stopping is off (its internal split
+  # would separate rows of one patient), so every fit builds `max_iter` trees.
+  hgb:
+    n_trials: 20
+    n_startup_trials: 10
+    learning_rate: [0.01, 0.3]
+    max_leaf_nodes: [7, 15, 31]
+    l2_regularization: [1.0e-3, 10.0]
+    max_iter: 100
+    max_bins: 255
+    min_samples_leaf: 20
+
+  outputs:
+    # `{arm}` is replaced by the arm name.
+    arm_log: ${paths.logs}/interval_{arm}.txt

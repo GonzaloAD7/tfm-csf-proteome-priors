@@ -1,0 +1,92 @@
+# Composition config for `scripts/06_train_representations.py`.
+#
+# The two representation arms, over the repeated nested CV,
+# with the shared Cox ridge head (`tfm.models.baselines.fit_cox_ridge`):
+# `pae_cox` (the pathway autoencoder on the expert mask, its permuted
+# controls and the co-expression masks) and `vae_cox` (the VAE). Needs
+# Gate G0. Heavy: it runs on an Apple M5, on the device
+# that a timing run (`scripts/05c_representation_timing.py`) chooses.
+
+# `model` is the pathway autoencoder's config (base.yaml's default) and
+# `vae_model` the VAE's, composed side by side (as in the timing script).
+defaults:
+  - base
+  - data: adni
+  - model@vae_model: vae
+  - _self_
+
+representation:
+  # pae_cox | vae_cox (one arm per call; each arm runs whole on one device).
+  arm: pae_cox
+  # Repetitions of the nested CV (ADR-0024: all five).
+  reps: [1, 2, 3, 4, 5]
+  # Restrict to these outer folds (smoke and timing runs only; null = all).
+  outer_folds: null
+  # `merge` replaces the folds and masks of this call in the store; `replace`
+  # discards the store first.
+  store_mode: merge
+  # Keep the finished masks and tunings of an interrupted run and continue.
+  resume: true
+  # Model seeds of the final fits: the stored risk of a mask is the mean of
+  # their risks within that mask (5 seeds for prediction).
+  seeds: [0, 1, 2, 3, 4]
+  # One model seed for every tuning fit (the search compares hyperparameters).
+  tuning_seed: 0
+  # cpu | mps; chosen from a timing run before the first real fit.
+  device: cpu
+  # Latent coordinates with a train variance below this count as collapsed or
+  # dead (logged for every fit; Burda et al. 2016's "active units" cut-off).
+  near_zero_variance: 0.01
+  # Random trials before TPE models the objective (Optuna's default). The
+  # number of trials comes from the model config (`n_trials`: 20).
+  n_startup_trials: 10
+  # One SQLite file per study (arm, repetition, outer fold, family).
+  optuna_dir: ${paths.root}/outputs/optuna
+  # The Cox head's ridge grid (ADR-0022 item 10: 12 alpha from 0.01 to 3,000).
+  alphas:
+    [0.01, 0.03, 0.1, 0.3, 1.0, 3.0, 10.0, 30.0, 100.0, 300.0, 1000.0, 3000.0]
+  # Reconstruction check: the autoencoder's mean validation error on
+  # the outer folds of repetition 1 must be at most this times the VAE's.
+  reconstruction_ratio: 1.2
+  masks:
+    masks_dir: ${paths.processed}/masks
+    expert: expert_tau1
+    # perm_s0001 ... perm_sNNNN in every repetition (30: the H1 contrast).
+    n_permutations: 30
+    # The permuted family is tuned on the mean objective of these masks and
+    # their hyperparameters are used for all of them (equal tuning budget
+    # across arms).
+    permuted_tuning: [perm_s0001, perm_s0002, perm_s0003]
+    # coexp_v01 ... coexp_vNN, built on each fit's own train fold;
+    # 0 runs no co-expression mask.
+    coexp_versions: 10
+    coexp_tuning_version: 1
+    coexp_dir: ${data.outputs.coexp_dir}
+    # Never rebuild a co-expression module on another machine: read the cache.
+    coexp_on_miss: raise
+  # --- Preregistered sensitivities -------------------------------------------
+  # `variant: null` runs the main analysis. `variant: nopc1` is Δ_bio⊥
+  # (ADR-0025 item 7.3): pae_cox on the proteome with the train-fold PC1
+  # removed by the fold pipeline (every inner
+  # fold refits it, not re-standardized), repetition 1 only, the expert mask
+  # and perm_s0001..perm_s0030 with the same tuning as the main analysis, no
+  # co-expression mask (its cache is built on the matrices with PC1) and no
+  # inner predictions, into the store `pae_cox__nopc1`, with its own log and
+  # its Optuna studies in `<optuna_dir>/pae_cox__nopc1/`. The overrides are
+  # merged into this config (lists replaced); every key must already exist.
+  variant: null
+  variants:
+    nopc1:
+      description: "Delta_bio-perp: train-fold PC1 removed, repetition 1"
+      arms: [pae_cox]
+      remove_pc1: true
+      overrides:
+        representation:
+          reps: [1]
+          masks:
+            n_permutations: 30
+            coexp_versions: 0
+        nested_cv:
+          store_inner_predictions: false
+  outputs:
+    arm_log: ${paths.logs}/representations_{arm}.txt

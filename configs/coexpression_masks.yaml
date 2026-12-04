@@ -1,0 +1,56 @@
+# Composition config for `scripts/05d_coexpression_masks.py`.
+# Stacks the global base config (seed, `splits:` with the pinned repeated
+# splits) with the ADNI data config (proteome, plates, split
+# files, fold cache and co-expression cache paths).
+#
+# Co-expression masks (ADR-0021 § 4, the data-derived control): in every
+# outer and inner fold of the 5 repetitions, the train
+# matrix of the fold pipeline (ComBat → train median → train
+# z-score; read from the fold cache) gives the Spearman correlations among the
+# 5,305 assigned proteins; for each expert node of size c_j, a seed protein
+# drawn at random and its c_j − 1 most correlated proteins by |ρ| form a
+# module. Outcome-free (pre-G0): no cohort, covariate or outcome file is
+# opened.
+
+defaults:
+  - base
+  - data: adni
+  - _self_
+
+coexpression:
+  # Expert mask (sha256 checked against `manifest.csv`). It fixes
+  # the node sizes, the assigned proteins and the dense block.
+  masks_dir: ${paths.processed}/masks
+  expert_mask: expert_tau1
+  # ADR-0021 § 4.5: 10 versions per fold; tuning uses version 1.
+  n_versions: 10
+  # `primary` = the H2 arm (`coexp_vNN`). Exploratory (ADR-0021,
+  # alternatives): `resid` = the same seeds on the correlations
+  # after removing the train PC1 (`coexp_resid_vNN`); `hclust` = average
+  # linkage on 1 − |ρ| cut at K groups (`coexp_hclust`, one per fold).
+  variants: [primary, resid, hclust]
+  # Repetitions and levels built (every outer and inner fold: the arm tunes
+  # version 1 inside each inner fold).
+  reps: [1, 2, 3, 4, 5]
+  levels: [outer, inner]
+  # Read the fold matrices through the fold cache (`data.outputs.fold_cache_dir`);
+  # a missing entry is computed and written there.
+  use_fold_cache: true
+  # Coherence of every node (variance share of its proteins' own PC1 on the
+  # z-scored train, `tfm.evaluation.dominant_axis.node_coherence`) on these
+  # levels only (~1 s per mask).
+  coherence_levels: [outer]
+  # Node pairs counted as overlapping (as `mask_summary` for the expert mask).
+  jaccard_threshold: 0.2
+  # Worker processes (one fold per task) and BLAS threads per worker.
+  n_workers: 4
+  blas_threads_per_worker: 1
+  # Smoke runs only: build just the first N folds (null = all).
+  max_folds: null
+  cache_dir: ${data.outputs.coexp_dir}
+  # Outcome-free cross-check of the train PC1 share (dominant-axis table); null
+  # or a missing file skips it.
+  dominant_axis_table: ${paths.tables}/dominant_axis.csv
+  table: ${paths.tables}/coexpression_masks.csv
+  summary_tex: ${paths.tables}/coexpression_masks_summary.tex
+  log: ${paths.logs}/coexpression_masks.txt

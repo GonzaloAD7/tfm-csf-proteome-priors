@@ -1,0 +1,26 @@
+# Composition config for `scripts/03c_apply_imputation.py`.
+# Stacks the global base config (paths, seed, splits) with the same ADNI data
+# config used by the earlier data scripts (file locations, cohort criteria,
+# output paths).
+#
+# Per ADR-0016 the imputer is invoked per outer/inner fold by the
+# downstream nested-CV machinery; the script here drives the 5 outer folds
+# of the canonical CV structure (`cv_splits.pkl`), computes per-fold
+# imputation statistics, and emits a single audit log with the global
+# 55,252-cell sanity check (every NaN cell appears in exactly one outer test
+# fold by the splits' coverage guarantee).
+#
+# No per-fold parquet output is persisted: medians are deterministic given
+# the splits and the post-ComBat matrix, so re-running the per-fold loop
+# inside downstream stages is cheap and aligns with the
+# "no-global-artifact" pattern pinned by ADR-0014 for ComBat outputs.
+
+defaults:
+  - base
+  - data: adni
+  - _self_
+
+# Imputation audit-log destination; the path lives here so no script
+# hardcodes it.
+imputation:
+  audit_log: ${paths.logs}/imputation_audit.txt

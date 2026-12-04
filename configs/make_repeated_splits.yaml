@@ -1,0 +1,21 @@
+# Composition config for `scripts/03e_make_repeated_splits.py`.
+# Stacks the global base config (global seed and the `splits:` block) with the
+# ADNI data config (cohort + covariate parquets, split file locations, log).
+#
+# ADR-0024: repeated nested CV, 5 × 5, seeds [42, 43, 44, 45, 46]. Like the
+# rest of the `splits:` block (see `configs/make_splits.yaml`), the seeds and
+# the pinned sha256 of every split file live in `configs/base.yaml` under
+# `splits.repeated`, because `load_repeated_splits(cfg)` reads them from every
+# script's config, not only from this one:
+#
+#   splits.repeated.seeds   seed of repetition r at position r - 1
+#   splits.repeated.sha256  pinned sha256 of each file (null = not pinned yet)
+#
+# The script never rewrites repetition 1 (`cv_splits.pkl`, owned by
+# `scripts/03b_make_splits.py`): it checks that seed 42 reproduces it byte for
+# byte. Nothing is written unless every check passes.
+
+defaults:
+  - base
+  - data: adni
+  - _self_

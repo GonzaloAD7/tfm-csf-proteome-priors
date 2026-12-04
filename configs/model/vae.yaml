@@ -1,0 +1,74 @@
+# Variational autoencoder, the opaque reference without prior (ADR-0017
+# item 2; ADR-0022 item 13).
+#
+# Read by `tfm.models.vae.VAE.from_config` (architecture and loss), by the
+# training loops (`tfm.training.representations`) and by the Optuna search of
+# the `vae_cox` arm. Select it with the Hydra override `model=vae`.
+
+name: vae
+
+# --- Architecture: encoder 7,005 -> hidden_dim -> (mu, log
+# sigma^2) in R^d and the symmetric decoder d -> hidden_dim -> 7,005; mu is the
+# representation. The number of inputs comes from the fold matrix.
+hidden_dim: 256
+latent_dim: 32
+# Activation of the two hidden layers: `relu` (the usual choice) or `elu`.
+# Fixed in the preregistration.
+hidden_activation: relu
+# Dropout after each hidden layer (encoder and decoder), the same rate in both.
+dropout: 0.1
+
+# --- Loss: squared error averaged over patients and proteins (Gaussian
+# likelihood with unit variance) + (2 * beta_t / p) * KL + weight_decay * sum
+# of the squared weights (biases excluded); the module docstring derives it
+# from the negative ELBO. weight_decay is an L2 penalty inside the loss, the
+# counterpart of the autoencoder's l2_lambda (ADR-0022 item 13), so the
+# optimizer is plain Adam without its own weight decay.
+beta: 1.0
+# beta_t = beta * min(1, epoch / kl_warmup_epochs), epochs counted from 0.
+kl_warmup_epochs: 50
+weight_decay: 1.0e-5
+
+# --- Optimization (shared with the autoencoder): Adam, early
+# stopping on a share of the train fold that depends on the fold and never on
+# the seed. The batch size is not searched for the VAE: 64, the
+# autoencoder's default.
+lr: 1.0e-3
+batch_size: 64
+max_epochs: 200
+early_stopping_patience: 20
+validation_fraction: 0.15
+
+# The values of latent_dim, beta, dropout, lr and weight_decay above are only
+# the defaults of runs without a search (tests, smoke runs): every analysis
+# fit takes the values chosen by the search below.
+
+# --- Search: Optuna TPE, `n_trials` per outer
+# fold, selected by the mean inner-validation reconstruction error (from mu,
+# over the 7,005 proteins), without looking at the outcome. The same budget
+# as every autoencoder arm.
+#
+# The learning rate and the weight decay take the autoencoder's ranges for
+# the same roles, lr in [1e-4, 1e-2] (same optimizer) and weight_decay in
+# [1e-8, 1e-3] (the range of l2_lambda, whose role it plays; ADR-0022 item
+# 13), as preregistered.
+n_trials: 20
+search_space:
+  latent_dim:
+    type: categorical
+    choices: [16, 32, 64]
+  beta:
+    type: categorical
+    choices: [0.1, 1.0]
+  dropout:
+    type: uniform
+    low: 0.0
+    high: 0.3
+  lr:
+    type: loguniform
+    low: 1.0e-4
+    high: 1.0e-2
+  weight_decay:
+    type: loguniform
+    low: 1.0e-8
+    high: 1.0e-3

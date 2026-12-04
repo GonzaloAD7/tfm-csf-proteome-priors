@@ -1,0 +1,8 @@
+# Composition config for `scripts/01_build_cohort.py`. Stacks the global base
+# config (paths, seed, logging) with the ADNI data config (cohort criteria,
+# file locations).
+
+defaults:
+  - base
+  - data: adni
+  - _self_

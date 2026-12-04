@@ -1,0 +1,96 @@
+# Composition config for `scripts/05c_representation_timing.py`.
+#
+# Times whole fits of the representation models at the real size with the
+# training loops of `tfm.training.representations`: early-stopping fits of
+# the pathway autoencoder and the VAE (prediction) and fits to
+# convergence of the pathway autoencoder (stability). Synthetic
+# data only (pre-G0): the proteome is a random factor model and the events
+# are random flags that only stratify the early-stopping split. The one real
+# input is the expert mask (pathway metadata, sha256-checked against the
+# masks' manifest). No patient value and no outcome is read.
+
+# `model` is the pathway autoencoder's config (base.yaml's default) and
+# `vae_model` the VAE's, composed side by side.
+defaults:
+  - base
+  - model@vae_model: vae
+  - _self_
+
+representation_timing:
+  masks_dir: ${paths.processed}/masks
+  mask: expert_tau1
+  unassigned: unassigned_rows.npy
+
+  # Synthetic proteome: n rows x n_features columns, z-scored, from a factor
+  # model whose first factors explain the shares of variance that the
+  # dominant-axis diagnostic found in the real train fold 0 of repetition 1
+  # (PC1-PC5 18.57, 7.10, 4.87, 3.89 and 3.33%), plus
+  # `n_minor_factors` weaker factors sharing `minor_share`, plus noise. It only
+  # gives the fits a realistic spectrum; the epochs at which early stopping
+  # triggers on the real proteome can differ.
+  synthetic:
+    n_features: 7005
+    factor_shares: [0.1857, 0.0710, 0.0487, 0.0389, 0.0333]
+    n_minor_factors: 45
+    minor_share: 0.15
+    event_rate: 0.5
+  # Row counts of the two fold sizes: an outer train fold (271) and an inner
+  # train fold (181; inner train folds hold 180 to 182 patients).
+  sizes:
+    outer: 271
+    inner: 181
+  # The fold of the early-stopping split (any fixed key: timing only).
+  fold_key: [1, 0, null]
+
+  # Worker processes and torch threads per worker, as the runner's defaults
+  # (`nested_cv` in base.yaml): times are measured under that load.
+  n_jobs: 4
+  threads_per_worker: 1
+
+  # Device of every fit: cpu, or mps (an Apple GPU). The
+  # models are built on the CPU and moved there. `suffix` is appended to the
+  # log and table names, so a run on another machine or device does not
+  # overwrite another run's files (e.g. `_mac_cpu`, `_mac_mps_1`).
+  device: cpu
+  suffix: ""
+
+  # Before the timing fits, each model is fitted twice for `epochs` epochs on
+  # the `size` fold, on `device` (bit-identical weights expected) and, if the
+  # device is not the CPU, once on the CPU (the largest weight difference
+  # between devices is logged: it is not expected to be 0).
+  determinism_check:
+    epochs: 3
+    size: inner
+
+  # Early-stopping fits. Hyperparameters not listed take the model config's
+  # defaults (configs/model/pathway_ae.yaml and vae.yaml). The learning rates
+  # are the ends and the default of the search range.
+  pathway_ae:
+    lrs: [1.0e-4, 1.0e-3, 1.0e-2]
+    batch_sizes: [32, 64]
+    sizes: [outer, inner]
+    seeds: [0]
+  vae:
+    lrs: [1.0e-4, 1.0e-3, 1.0e-2]
+    betas: [0.1, 1.0]
+    sizes: [outer, inner]
+    seeds: [0]
+  # Fits to convergence (stability), on an outer train fold, with the
+  # tolerance, window and cap of configs/model/pathway_ae.yaml.
+  convergence:
+    lrs: [1.0e-3]
+    batch_sizes: [32, 64]
+    seeds: [0]
+
+  # Planned fit counts of the full analysis, for the arithmetic
+  # extrapolation in the log (an estimate, not a measurement).
+  budget:
+    pae_tuning_inner: 7500    # (1 + 3 + 1) masks x 20 trials x 15 inner x 5 reps
+    pae_final_outer: 5125     # (1 + 30 + 10) masks x 5 seeds x 25 outer
+    pae_inner_predictions: 15375  # 41 masks x 5 seeds x 3 inner x 25
+    vae_tuning_inner: 1500    # 20 trials x 15 inner x 5 reps
+    vae_final_outer: 125      # 5 seeds x 25 outer
+    stability_convergence: 5500  # (1 + 99 + 10) masks x 10 seeds x 5 outer
+
+  log: ${paths.logs}/representation_timing${representation_timing.suffix}.txt
+  table: ${paths.tables}/representation_timing${representation_timing.suffix}.csv
